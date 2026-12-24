@@ -123,3 +123,48 @@ export function EyeOffIcon(props: ComponentProps<"svg"> & { size?: number }) {
     </Icon>
   );
 }
+
+export function MoreIcon(props: ComponentProps<"svg"> & { size?: number }) {
+  return (
+    <Icon size={19} strokeWidth="1.9" {...props}>
+      <circle cx="5" cy="12" r="1.6" />
+      <circle cx="12" cy="12" r="1.6" />
+      <circle cx="19" cy="12" r="1.6" />
+    </Icon>
+  );
+}
+
+export function PenIcon(props: ComponentProps<"svg"> & { size?: number }) {
+  return (
+    <Icon size={19} strokeWidth="1.9" {...props}>
+      <path d="M4 20h4L19 9l-4-4L4 16z" />
+      <path d="M14 6l4 4" />
+    </Icon>
+  );
+}
+
+export function ReturnIcon(props: ComponentProps<"svg"> & { size?: number }) {
+  return (
+    <Icon size={19} strokeWidth="1.9" {...props}>
+      <path d="M9 14L4 9l5-5" />
+      <path d="M4 9h11a5 5 0 0 1 0 10h-3" />
+    </Icon>
+  );
+}
+
+export function TickIcon(props: ComponentProps<"svg"> & { size?: number }) {
+  return (
+    <Icon size={19} strokeWidth="1.9" {...props}>
+      <path d="M5 12.5l4.5 4.5L19 7" />
+    </Icon>
+  );
+}
+
+export function ClockIcon(props: ComponentProps<"svg"> & { size?: number }) {
+  return (
+    <Icon size={19} strokeWidth="1.9" {...props}>
+      <circle cx="12" cy="12" r="9" />
+      <path d="M12 7v5l3 2" />
+    </Icon>
+  );
+}

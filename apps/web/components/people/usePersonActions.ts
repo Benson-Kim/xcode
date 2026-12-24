@@ -1,7 +1,7 @@
 import { useState } from "react";
 
 import { peopleApi } from "../../lib/endpoints/people";
-import type { Person } from "../../lib/types";
+import type { Person, PersonDevice } from "../../lib/types";
 import { useToast } from "../ui";
 import { type Errors, personPayload, validatePerson } from "./model";
 import type { PersonFormState } from "./usePersonForm";
@@ -87,9 +87,13 @@ export function usePersonActions({
         () => peopleApi.invite(person.id),
         `Invitation emailed to ${person.email}`,
       ),
-    removeDevice: (deviceId: string) =>
-      person &&
-      act(() => peopleApi.removeDevice(person.id, deviceId), "Removed"),
+    // Rejects on a refusal, which the confirmation shows.
+    removeDevice: async (device: PersonDevice) => {
+      if (!person) return;
+      await peopleApi.removeDevice(person.id, device.id);
+      toast(`${device.name || "The device"} removed`);
+      onChanged?.();
+    },
     removeAllDevices: () =>
       person &&
       act(

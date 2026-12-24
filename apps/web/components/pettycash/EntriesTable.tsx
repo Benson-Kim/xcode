@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo } from "react";
+import { useMemo, type ReactNode } from "react";
 
 import { plural } from "@xcode/shared/format";
 import type { PettyCashEntry } from "@xcode/shared/pettyCash";
@@ -8,7 +8,16 @@ import type { PettyCashEntry } from "@xcode/shared/pettyCash";
 import { useAppearance } from "../../lib/appearance";
 import { useFormats } from "../../lib/formats";
 import { RegPlate } from "../revenue/RegPlate";
-import { CellNote, DataTable, Td, Tr, type Column } from "../ui";
+import {
+  CellNote,
+  CloseIcon,
+  DataTable,
+  ReturnIcon,
+  Td,
+  TickIcon,
+  Tr,
+  type Column,
+} from "../ui";
 import { Days } from "./dayGroups";
 import { entryLabel, unitsFormat } from "./labels";
 import { RowActions, type EntryActions } from "./RowActions";
@@ -43,15 +52,25 @@ const counted = (entries: PettyCashEntry[]) =>
 const withReason = (label: string, reason?: string | null) =>
   reason ? `${label}, ${reason}` : label;
 
+type Note = { text: string; tone?: "ok" | "bad" | "warn"; icon?: ReactNode };
+
 // The status as a line under the item; a waiting entry has none, its Approve button says it.
-export function statusLine(entry: PettyCashEntry): string | null {
+function statusLine(entry: PettyCashEntry): Note | null {
   switch (statusOf(entry)) {
     case "approved":
-      return "Approved";
+      return { text: "Approved", tone: "ok", icon: <TickIcon /> };
     case "rejected":
-      return withReason("Rejected", entry.rejectReason);
+      return {
+        text: withReason("Rejected", entry.rejectReason),
+        tone: "bad",
+        icon: <CloseIcon />,
+      };
     case "sentBack":
-      return withReason("Sent back", entry.sentBackNote);
+      return {
+        text: withReason("Sent back", entry.sentBackNote),
+        tone: "bad",
+        icon: <ReturnIcon />,
+      };
     default:
       return null;
   }
@@ -59,22 +78,24 @@ export function statusLine(entry: PettyCashEntry): string | null {
 
 // The notes under an item: its own note, its status, why it was reopened.
 function notesOf(entry: PettyCashEntry) {
-  const notes: string[] = [];
-  if (entry.note) notes.push(entry.note);
+  const notes: Note[] = [];
+  if (entry.note) notes.push({ text: entry.note });
   const status = statusLine(entry);
   if (status) notes.push(status);
   if ((isWaiting(entry) || isSentBack(entry)) && entry.reopenReason)
-    notes.push(`Reopened, ${entry.reopenReason}`);
+    notes.push({ text: `Reopened, ${entry.reopenReason}`, tone: "warn" });
   return notes;
 }
 
 // Expenses of the days shown, under a row for each day when there are several. With a selection, the ones waiting for
-// this person to approve have a checkbox. The footer counts every matching entry; it adds them up (less rejected
-// ones, which the manager carries) when they are all on this page.
+// this person to approve have a checkbox. The footer counts and adds up every matching entry, on
+// every page, less the rejected ones, which the manager carries.
 export function EntriesTable({
   entries,
   total,
+  amount,
   days,
+  filtered,
   loading,
   failed,
   actions,
@@ -82,7 +103,10 @@ export function EntriesTable({
 }: {
   entries: PettyCashEntry[];
   total: number;
+  // What every matching entry comes to, from the server.
+  amount?: number;
   days: boolean;
+  filtered: boolean;
   loading: boolean;
   failed: boolean;
   actions: EntryActions;
@@ -100,17 +124,23 @@ export function EntriesTable({
       isEmpty={!entries.length}
       failed={failed}
       emptyMessage={
-        days
-          ? "Nothing recorded in this period."
-          : "Nothing recorded on this day."
+        filtered
+          ? "Nothing matches."
+          : days
+            ? "Nothing recorded in this period."
+            : "Nothing recorded on this day."
       }
+      footerWhenEmpty={!failed}
       footer={
         <tr>
           <td colSpan={4 + lead}>
             Expenses, {plural(total, "entry", "entries")}
           </td>
           <td className="r">
-            {entries.length === total && formats.formatNumber(counted(entries))}
+            {amount !== undefined
+              ? formats.formatNumber(amount)
+              : entries.length === total &&
+                formats.formatNumber(counted(entries))}
           </td>
           <td />
         </tr>
@@ -144,7 +174,13 @@ export function EntriesTable({
             <Td label="Item" className="item">
               {entry.expenseItemName}
               {notesOf(entry).map((note) => (
-                <CellNote key={note}>{note}</CellNote>
+                <CellNote
+                  key={note.text}
+                  className={note.tone && `st ${note.tone}`}
+                >
+                  {note.icon}
+                  {note.text}
+                </CellNote>
               ))}
             </Td>
             <Td label="Qty" numeric>

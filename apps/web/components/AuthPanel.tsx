@@ -8,11 +8,23 @@ import {
   type FormEvent,
 } from "react";
 
-import { AuthError, type CodePurpose } from "@xcode/shared/auth";
+import {
+  AuthError,
+  type AuthResponse,
+  type CodePurpose,
+} from "@xcode/shared/auth";
 import { formatPhone, initials, normalisePhone } from "@xcode/shared/format";
 
 import { authApi, readDevice } from "../lib/api";
 import { SecurityCheckError } from "../lib/checkedFetch";
+import {
+  clearCodeStep,
+  codeRanOut,
+  readCodeStep,
+  retryTime,
+  retryWords,
+  saveCodeStep,
+} from "../lib/codeStep";
 import { useResource } from "../lib/data";
 import {
   onSessionExpired,
@@ -22,12 +34,22 @@ import {
 } from "../lib/session";
 import { AppShell } from "./AppShell";
 import { AuthFrame } from "./auth/AuthFrame";
+import { DigitBoxes } from "./auth/DigitBoxes";
 import { NewPinFields, newPinProblem } from "./auth/NewPinFields";
-import { PinInput, Skeleton } from "./ui";
+import {
+  EmailCard,
+  FirstSignInSteps,
+  LockCard,
+  SignInError,
+  greeting,
+} from "./auth/parts";
+import { PhoneField } from "./auth/PhoneField";
+import { useResendWait } from "./auth/useResendWait";
+import { Skeleton } from "./ui";
 
 // Steps: phone, then pin when the person has one, code when the device is new, at first sign in or for a reset,
 // and newpin after a first sign in or reset code. A trusted device that remembers its person starts at pin with
-// the name shown (XCODE Web v2.33).
+// the name shown.
 type Step = "phone" | "pin" | "code" | "newpin";
 
 type Known = { firstName: string; lastName: string; role: string };
@@ -36,10 +58,12 @@ const DEFAULT_IDLE_SECONDS = 900;
 const ACTIVITY = ["pointerdown", "keydown", "touchstart", "wheel"] as const;
 
 const titles: Record<CodePurpose, string> = {
-  new_device: "Confirm this device",
+  new_device: "Confirm this computer",
   first_setup: "First sign in",
   pin_reset: "Reset PIN",
 };
+
+const LAST_CODE = "If you still have the last code, use it until it expires.";
 
 const tries = (left: number | null | undefined, what: string) =>
   typeof left === "number"
@@ -80,8 +104,15 @@ export function AuthPanel() {
   const [maskedEmail, setMaskedEmail] = useState("");
   // No code was sent: the first-setup code is in the invitation email.
   const [inInvitation, setInInvitation] = useState(false);
+  // No code was sent because too many were asked for: when the next one may be.
+  const [retryAt, setRetryAt] = useState<number | null>(null);
+  const codeSentAt = useRef(0);
   const [trust, setTrust] = useState(true);
   const [message, setMessage] = useState("");
+  // Counts refusals, so the boxes shake once for each.
+  const [refusals, setRefusals] = useState(0);
+  const resendWait = useResendWait();
+  const { restart: restartWait, waitUntil } = resendWait;
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [developmentCode, setDevelopmentCode] = useState("");
@@ -126,25 +157,48 @@ export function AuthPanel() {
     }
   }, []);
 
+  // Back to the code screen a refresh interrupted; the code already sent still works.
+  const resumeCode = useCallback(() => {
+    const saved = readCodeStep();
+    if (!saved) return;
+    setPhone(saved.phone);
+    // Back returns to the remembered person's PIN only when the code was for that person.
+    setKnown((person) => (saved.known ? person : null));
+    setPurpose(saved.purpose);
+    setMaskedEmail(saved.maskedEmail);
+    setInInvitation(saved.inInvitation);
+    setRetryAt(saved.retryAt);
+    codeSentAt.current = saved.sentAt;
+    if (saved.retryAt) waitUntil(saved.retryAt);
+    else if (!saved.inInvitation) restartWait(saved.sentAt);
+    setStep("code");
+  }, [restartWait, waitUntil]);
+
   useEffect(() => {
     let active = true;
     // A page refresh keeps the session cookies: pick the session back up instead of asking for the PIN again.
     void restoreSession().then(async (open) => {
       if (!active) return;
-      if (open) setSignedIn(true);
-      else await startDevice();
+      if (open) {
+        clearCodeStep();
+        setSignedIn(true);
+      } else {
+        await startDevice();
+        if (active) resumeCode();
+      }
       if (active) setRestoring(false);
     });
     return () => {
       active = false;
     };
-  }, [startDevice]);
+  }, [startDevice, resumeCode]);
 
   useEffect(
     () =>
       onSessionExpired(() => {
         setSignedIn(false);
         setLocked(false);
+        clearCodeStep();
         void startDevice().then(() =>
           setMessage("Your session has ended. Sign in again."),
         );
@@ -186,18 +240,19 @@ export function AuthPanel() {
   }, [phone, startDevice]);
   useIdleLock(signedIn && !locked, idleSeconds, lock);
 
+  // What was typed is cleared on every failure: the last digit sends it, so typing it again is the way to retry.
   function fail(error: unknown, what: "PIN" | "code") {
+    setPin("");
+    setCode("");
     if (error instanceof AuthError) {
       const { status, triesLeft } = error.response;
       if (status === "pin_locked") {
         setPinLocked(true);
+        setMaskedEmail(error.response.maskedEmail ?? "");
         setStep("pin");
-        setPin("");
-        setMessage(error.message);
       } else if (status === "authentication_failed") {
         setMessage(tries(triesLeft, what));
-        if (what === "PIN") setPin("");
-        else setCode("");
+        setRefusals((count) => count + 1);
       } else setMessage(error.message);
     } else if (error instanceof SecurityCheckError) setMessage(error.message);
     else setMessage("Could not reach the service. Please try again.");
@@ -208,6 +263,7 @@ export function AuthPanel() {
     setBusy(true);
     setMessage("");
     setNote("");
+    setRefusals(0);
     try {
       await work();
     } catch (error) {
@@ -218,6 +274,7 @@ export function AuthPanel() {
   }
 
   function signedInNow() {
+    clearCodeStep();
     setSignedIn(true);
     setLocked(false);
     setPin("");
@@ -228,18 +285,46 @@ export function AuthPanel() {
     verifiedCode.current = "";
   }
 
-  function toCode(
+  // The code screen after an answer: a code is on its way, is in the invitation, or none was sent for now.
+  function awaitCode(
     next: CodePurpose,
-    email?: string | null,
-    demo?: string,
+    email: string,
+    result: AuthResponse,
     invitation = false,
   ) {
+    const sentAt = Date.now();
+    const retry = retryTime(result.retryAfterSeconds, sentAt);
     setPurpose(next);
-    setMaskedEmail(email ?? "");
+    setMaskedEmail(email);
     setInInvitation(invitation);
-    setDevelopmentCode(demo ?? "");
+    setDevelopmentCode(result.developmentCode ?? "");
     setCode("");
+    setRetryAt(retry);
+    codeSentAt.current = sentAt;
+    saveCodeStep({
+      phone: normalisePhone(phone),
+      known: next !== "new_device" && known !== null,
+      purpose: next,
+      maskedEmail: email,
+      inInvitation: invitation,
+      sentAt,
+      retryAt: retry,
+    });
+    if (retry) waitUntil(retry);
+    else if (invitation) resendWait.clear();
+    else restartWait(sentAt);
     setStep("code");
+    return retry;
+  }
+
+  function toCode(next: CodePurpose, result: AuthResponse) {
+    const retry = awaitCode(
+      next,
+      result.maskedEmail ?? "",
+      result,
+      result.invitation === true,
+    );
+    if (retry) setNote(LAST_CODE);
   }
 
   // Mobile number first, alone. The server decides the next step.
@@ -256,12 +341,7 @@ export function AuthPanel() {
         setPin("");
         setStep("pin");
       } else if (result.status === "verification_required")
-        toCode(
-          result.purpose ?? "first_setup",
-          result.maskedEmail,
-          result.developmentCode ?? "",
-          result.invitation === true,
-        );
+        toCode(result.purpose ?? "first_setup", result);
     }, "PIN");
   }
 
@@ -276,11 +356,7 @@ export function AuthPanel() {
         setKnown(null);
         setLocked(false);
         setSignedIn(false);
-        toCode(
-          result.purpose ?? "new_device",
-          result.maskedEmail,
-          result.developmentCode ?? "",
-        );
+        toCode(result.purpose ?? "new_device", result);
       }
     }, "PIN");
   }
@@ -302,30 +378,54 @@ export function AuthPanel() {
         setRepeatPin("");
         setStep("newpin");
       } else if (result.status === "code_resent") {
-        setCode("");
-        setDevelopmentCode(result.developmentCode ?? "");
-        setMessage("Wrong code. A new code has been sent.");
+        const retry = awaitCode(purpose, maskedEmail, result);
+        setRefusals((count) => count + 1);
+        setMessage(
+          retry
+            ? `Wrong code. No new code was sent. Try again at ${retryWords(retry)}.`
+            : "Wrong code. A new code has been sent.",
+        );
       }
     }, "code");
   }
 
   function resend() {
+    // A new-device code is only sent again shortly after a right PIN.
+    if (purpose === "new_device" && (retryAt || codeRanOut(codeSentAt.current)))
+      return askPinForCode();
     void run(async () => {
-      const result = await authApi("code/resend", {
-        phoneNumber: phone,
+      // A reset starts afresh, since the server only sends one again while the last is recent.
+      const result =
+        purpose === "pin_reset"
+          ? await authApi("pin/forgot", { phoneNumber: phone })
+          : await authApi("code/resend", { phoneNumber: phone, purpose });
+      const retry = awaitCode(
         purpose,
-      });
-      setCode("");
-      setInInvitation(false);
-      setDevelopmentCode(result.developmentCode ?? "");
-      setNote("A new code has been sent.");
+        result.maskedEmail ?? maskedEmail,
+        result,
+      );
+      setNote(
+        retry
+          ? LAST_CODE
+          : "Check your email. If no new code arrives, use the last one or try again later.",
+      );
     }, "code");
+  }
+
+  function askPinForCode() {
+    clearCodeStep();
+    setCode("");
+    setPin("");
+    setNote("");
+    setPinLocked(false);
+    setMessage("Enter your PIN to get a new code.");
+    setStep("pin");
   }
 
   function forgot() {
     void run(async () => {
       const result = await authApi("pin/forgot", { phoneNumber: phone });
-      toCode("pin_reset", result.maskedEmail, result.developmentCode ?? "");
+      toCode("pin_reset", result);
     }, "code");
   }
 
@@ -350,6 +450,7 @@ export function AuthPanel() {
           // The code ran out while the PIN was chosen: ask for a fresh one.
           setStep("code");
           setCode("");
+          resendWait.clear();
           setMessage("That code has expired. Send a new one.");
           return;
         }
@@ -359,6 +460,7 @@ export function AuthPanel() {
   }
 
   function useAnotherNumber() {
+    clearCodeStep();
     setPhone("");
     setKnown(null);
     setPin("");
@@ -370,6 +472,7 @@ export function AuthPanel() {
   }
 
   function back() {
+    clearCodeStep();
     setCode("");
     setNewPin("");
     setRepeatPin("");
@@ -406,22 +509,28 @@ export function AuthPanel() {
         checked={trust}
         onChange={(event) => setTrust(event.target.checked)}
       />
-      Trust this device
+      Remember this computer
     </label>
   );
   const feedback = (
     <>
-      {message && (
-        <div className="ferr" role="alert">
-          {message}
-        </div>
-      )}
+      {message && <SignInError>{message}</SignInError>}
       {note && (
         <div className="muted" role="status">
           {note}
         </div>
       )}
     </>
+  );
+  const anotherNumber = (
+    <button
+      type="button"
+      className="linkb"
+      disabled={busy}
+      onClick={useAnotherNumber}
+    >
+      Use another number
+    </button>
   );
   const formattedDevelopmentCode =
     developmentCode.length === 6
@@ -433,155 +542,139 @@ export function AuthPanel() {
       {step === "phone" && (
         <>
           <h1 id="auth-title">Sign in</h1>
-          <div className="f">
-            <label htmlFor="siPhone">Mobile number</label>
-            <input
-              className="inp num"
-              id="siPhone"
-              name="phoneNumber"
-              inputMode="tel"
-              autoComplete="tel"
-              autoFocus
-              value={phone}
-              onChange={(event) => setPhone(event.target.value)}
-            />
-          </div>
+          <p className="sisub">Your mobile number</p>
+          <PhoneField
+            id="siPhone"
+            label="Mobile number"
+            value={phone}
+            onChange={setPhone}
+          />
           {feedback}
           <button type="submit" className="btn ok" disabled={busy}>
             Continue
           </button>
         </>
       )}
-      {step === "pin" && (
+      {step === "pin" && pinLocked && (
+        <>
+          <LockCard maskedEmail={maskedEmail} />
+          {feedback}
+          <button
+            type="button"
+            className="btn ok"
+            disabled={busy}
+            onClick={forgot}
+          >
+            Reset PIN
+          </button>
+          <div className="silinks">{anotherNumber}</div>
+        </>
+      )}
+      {step === "pin" && !pinLocked && (
         <>
           {known ? (
-            <div className="sihello">
-              <span className="av2" aria-hidden="true">
+            <div className="sihi">
+              <span className="siav" aria-hidden="true">
                 {initials(known.firstName, known.lastName)}
               </span>
               <div>
-                <b id="auth-title">
-                  {`${known.firstName} ${known.lastName}`.trim()}
-                </b>
-                <small>{known.role}</small>
+                <h1 id="auth-title">
+                  {[greeting(), known.firstName].filter(Boolean).join(", ")}
+                </h1>
+                <p className="sisub">Enter your PIN</p>
               </div>
             </div>
           ) : (
             <>
-              <h1 id="auth-title">Sign in</h1>
-              <div className="sito">{formatPhone(phone)}</div>
+              <h1 id="auth-title">Enter your PIN</h1>
+              <p className="sisub">{formatPhone(phone)}</p>
             </>
           )}
-          <div className="f">
-            <label htmlFor="siPin">PIN</label>
-            <PinInput
-              id="siPin"
-              name="pin"
-              inputMode="numeric"
-              maxLength={4}
-              autoComplete="current-password"
-              autoFocus
-              disabled={pinLocked}
-              value={pin}
-              onChange={(event) => {
-                const digits = event.target.value.replace(/\D/g, "");
-                setPin(digits);
-                setMessage("");
-                // The PIN field submits itself on the fourth digit.
-                if (digits.length === 4) submitPin(digits);
-              }}
-            />
-          </div>
+          <DigitBoxes
+            id="siPin"
+            name="pin"
+            aria-label="PIN"
+            length={4}
+            secret
+            wrong={message ? refusals : 0}
+            autoComplete="current-password"
+            autoFocus
+            value={pin}
+            onDigits={(digits) => {
+              setPin(digits);
+              setMessage("");
+              // The fourth digit signs in.
+              if (digits.length === 4) submitPin(digits);
+            }}
+          />
           {feedback}
-          {pinLocked ? (
-            <button
-              type="button"
-              className="btn ok"
-              disabled={busy}
-              onClick={forgot}
-            >
-              Reset PIN
-            </button>
-          ) : (
-            <button type="submit" className="btn ok" disabled={busy}>
-              Sign in
-            </button>
-          )}
           <div className="silinks">
-            {!pinLocked && (
-              <button
-                type="button"
-                className="linkb"
-                disabled={busy}
-                onClick={forgot}
-              >
-                Forgot PIN
-              </button>
-            )}
             <button
               type="button"
               className="linkb"
               disabled={busy}
-              onClick={useAnotherNumber}
+              onClick={forgot}
             >
-              Use another number
+              Forgot PIN
             </button>
+            {anotherNumber}
           </div>
         </>
       )}
       {step === "code" && (
         <>
+          {purpose === "first_setup" && <FirstSignInSteps at={1} />}
           <h1 id="auth-title">{titles[purpose]}</h1>
-          <div className="sito">
-            {inInvitation ? (
-              <>
-                Use the code in your XCODE invitation email
-                {maskedEmail ? (
-                  <>
-                    {" "}
-                    to <b>{maskedEmail}</b>
-                  </>
-                ) : null}
-              </>
-            ) : (
-              <>
-                Code sent to <b>{maskedEmail || "your email"}</b>
-              </>
-            )}
-          </div>
-          <div className="f">
-            <label htmlFor="siCode">6 digit code</label>
-            <input
-              className="inp num pinin"
-              id="siCode"
-              name="code"
-              inputMode="numeric"
-              maxLength={7}
-              autoComplete="one-time-code"
-              autoFocus
-              value={code}
-              onChange={(event) => {
-                const digits = event.target.value.replace(/\D/g, "");
-                setCode(digits);
-                setMessage("");
-                // The code field submits itself on the sixth digit.
-                if (digits.length === 6) submitCode(digits);
-              }}
+          <p className="sisub">Enter the 6 digit code from your email</p>
+          {maskedEmail && (
+            <EmailCard
+              title={
+                retryAt
+                  ? "No new code was sent to"
+                  : inInvitation
+                    ? "Use the code in your XCODE invitation email"
+                    : "Code sent to"
+              }
+              address={maskedEmail}
+              note={
+                retryAt
+                  ? `Try again at ${retryWords(retryAt)}`
+                  : inInvitation
+                    ? undefined
+                    : "Expires in 10 minutes"
+              }
             />
-          </div>
+          )}
+          <DigitBoxes
+            id="siCode"
+            name="code"
+            aria-label="6 digit code"
+            length={6}
+            wrong={message ? refusals : 0}
+            autoComplete="one-time-code"
+            autoFocus
+            value={code}
+            onDigits={(digits) => {
+              setCode(digits);
+              setMessage("");
+              // The sixth digit continues.
+              if (digits.length === 6) submitCode(digits);
+            }}
+          />
           {purpose === "new_device" && trustBox}
           {feedback}
-          <button type="submit" className="btn ok" disabled={busy}>
-            Continue
-          </button>
           <div className="silinks">
             <button
               type="button"
-              className="linkb"
-              disabled={busy}
+              className="linkb num"
+              disabled={busy || resendWait.left > 0}
               onClick={resend}
             >
-              Send a new code
+              {resendWait.left > 0
+                ? retryAt
+                  ? `New code at ${retryWords(retryAt)}`
+                  : `New code in 0:${String(resendWait.left).padStart(2, "0")}`
+                : "Send a new code"}
             </button>
             <button
               type="button"
@@ -602,9 +695,11 @@ export function AuthPanel() {
       )}
       {step === "newpin" && (
         <>
+          {purpose === "first_setup" && <FirstSignInSteps at={2} />}
           <h1 id="auth-title">
             {purpose === "first_setup" ? "Choose your PIN" : "New PIN"}
           </h1>
+          <p className="sisub">Choose 4 digits, then type them again</p>
           <NewPinFields
             newPin={newPin}
             repeatPin={repeatPin}

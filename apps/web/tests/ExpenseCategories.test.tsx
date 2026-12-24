@@ -322,8 +322,13 @@ it("moves a category to another main category, or to none", async () => {
 
   fireEvent.click(tab(/^Categories/));
   fireEvent.click(screen.getByRole("button", { name: "Edit Loans" }));
-  expect(screen.getByLabelText("Main category")).toHaveValue("Finance");
-  pick(screen.getByLabelText("Main category"), "No main category");
+  expect(
+    within(screen.getByRole("dialog")).getByLabelText("Main category"),
+  ).toHaveValue("Finance");
+  pick(
+    within(screen.getByRole("dialog")).getByLabelText("Main category"),
+    "No main category",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(writes(api)).toHaveLength(1));
   expect(writes(api)[0]).toEqual([
@@ -335,7 +340,10 @@ it("moves a category to another main category, or to none", async () => {
   fireEvent.click(
     await screen.findByRole("button", { name: "Edit Old charges" }),
   );
-  pick(screen.getByLabelText("Main category"), "Running costs");
+  pick(
+    within(screen.getByRole("dialog")).getByLabelText("Main category"),
+    "Running costs",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(writes(api)).toHaveLength(2));
   expect(writes(api)[1]).toEqual([
@@ -387,7 +395,10 @@ it("adds, renames and moves items on the item routes", async () => {
   ]);
 
   fireEvent.click(screen.getByRole("button", { name: "Edit Loan repayment" }));
-  pick(screen.getByLabelText("Category"), "Garage and repairs");
+  pick(
+    within(screen.getByRole("dialog")).getByLabelText("Category"),
+    "Garage and repairs",
+  );
   fireEvent.click(screen.getByRole("button", { name: "Save" }));
   await waitFor(() => expect(writes(api)).toHaveLength(3));
   expect(writes(api)[2]).toEqual([
@@ -552,9 +563,9 @@ it("offers no + Add new in the category list to someone who may only edit", asyn
   await screen.findByText("Tyres");
 
   fireEvent.click(screen.getByRole("button", { name: "Edit Tyres" }));
-  expect(optionsOf(screen.getByLabelText("Category"))).not.toContain(
-    "+ Add new",
-  );
+  expect(
+    optionsOf(within(screen.getByRole("dialog")).getByLabelText("Category")),
+  ).not.toContain("+ Add new");
 });
 
 const IN_USE = {
@@ -717,4 +728,62 @@ it("stops and resumes a category with catalog.stop, showing its status as the it
       {},
     ]),
   );
+});
+
+const shownItems = () =>
+  screen
+    .getAllByRole("row")
+    .slice(1)
+    .map((row) => row.querySelector("td.item")?.textContent)
+    .filter(Boolean);
+
+it("searches and filters each list, keeps the choice between lists, and clears it", async () => {
+  serve();
+  renderInApp(<ExpenseCategoriesPage canManage />);
+  await screen.findByText("Tyres");
+  expect(screen.getByText("3 items")).toBeInTheDocument();
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+
+  const search = () => screen.getByLabelText("Search this list");
+  fireEvent.change(search(), { target: { value: "running tyr" } });
+  expect(shownItems()).toEqual(["Tyres"]);
+  expect(screen.getByText("1 of 3 items")).toBeInTheDocument();
+  // The card keeps the whole count.
+  expect(screen.getByText("2 in use")).toBeInTheDocument();
+
+  fireEvent.change(search(), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("Status"), {
+    target: { value: "stopped" },
+  });
+  expect(shownItems()).toEqual(["Spares"]);
+  fireEvent.change(screen.getByLabelText("Category"), {
+    target: { value: "loans" },
+  });
+  expect(screen.getByText("Nothing matches.")).toBeInTheDocument();
+  expect(screen.getByText("0 of 3 items")).toBeInTheDocument();
+
+  // Categories: a search finds a category by its items; the filter has "No main category".
+  fireEvent.click(screen.getByRole("tab", { name: /^Categories/ }));
+  expect(screen.queryByRole("button", { name: "Clear" })).toBeNull();
+  fireEvent.change(search(), { target: { value: "spares" } });
+  expect(shownItems()).toEqual(["Garage and repairs"]);
+  fireEvent.change(search(), { target: { value: "" } });
+  fireEvent.change(screen.getByLabelText("Main category"), {
+    target: { value: "none" },
+  });
+  expect(shownItems()).toEqual(["Old charges"]);
+
+  // Main categories: search only, over the names of their categories too.
+  fireEvent.click(screen.getByRole("tab", { name: /^Main categories/ }));
+  expect(screen.queryByLabelText("Main category")).toBeNull();
+  fireEvent.change(search(), { target: { value: "garage" } });
+  expect(shownItems()).toEqual(["Running costs"]);
+
+  // Back on Items the choices are still there; Clear resets every list.
+  fireEvent.click(screen.getByRole("tab", { name: /^Items/ }));
+  expect(screen.getByLabelText("Status")).toHaveValue("stopped");
+  fireEvent.click(screen.getByRole("button", { name: "Clear" }));
+  expect(shownItems()).toHaveLength(3);
+  fireEvent.click(screen.getByRole("tab", { name: /^Categories/ }));
+  expect(screen.getByLabelText("Main category")).toHaveValue("all");
 });

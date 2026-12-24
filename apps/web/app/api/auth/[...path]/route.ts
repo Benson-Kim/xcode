@@ -224,7 +224,11 @@ function upstreamBody(
     (operation === "pin/new" && purpose === "first_setup"
       ? (device.inviteCode ?? "")
       : "");
-  const trustDevice = body.trustDevice !== false;
+  // A browser is not one of the person's registered phones.
+  const trust = {
+    trustDevice: body.trustDevice !== false,
+    deviceKind: "web",
+  };
   const named = { deviceId: device.id, deviceName: device.name };
   const trusted = device.token ? { deviceToken: device.token } : {};
   switch (operation) {
@@ -233,13 +237,13 @@ function upstreamBody(
     case "pin":
       return { phoneNumber, ...named, ...trusted, pin };
     case "code":
-      return { phoneNumber, ...named, purpose, code, trustDevice };
+      return { phoneNumber, ...named, purpose, code, ...trust };
     case "code/resend":
       return { phoneNumber, ...named, purpose };
     case "pin/forgot":
       return { phoneNumber, ...named };
     case "pin/new":
-      return { phoneNumber, ...named, purpose, code, pin, trustDevice };
+      return { phoneNumber, ...named, purpose, code, pin, ...trust };
     case "pin/change":
       return {
         currentPin: str(body.currentPin) ?? "",

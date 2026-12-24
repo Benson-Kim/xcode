@@ -9,6 +9,7 @@ import {
   type Appearance,
   type BrandTowards,
 } from "@xcode/shared/appearance";
+import { lightTokens } from "@xcode/shared/tokens";
 
 export type { Appearance } from "@xcode/shared/appearance";
 
@@ -77,6 +78,18 @@ function applyTheme(mode: string | null | undefined) {
   return theme;
 }
 
+// The colours every organization is created with mean "none chosen": the web's own brand shows.
+const STOCK_COLOURS = {
+  primary: lightTokens.blue,
+  secondary: lightTokens.navy,
+  accent: lightTokens.green,
+};
+
+const hasOwnColours = (branding: Appearance["branding"]) =>
+  (Object.keys(STOCK_COLOURS) as (keyof typeof STOCK_COLOURS)[]).some(
+    (name) => branding[name].toUpperCase() !== STOCK_COLOURS[name],
+  );
+
 // Paints the organization's colours into the design tokens and applies the theme, text size, motion and language.
 // Called with null (signed out) it restores the design defaults, keeping the theme, which is the person's own
 // display choice rather than the organization's data.
@@ -90,7 +103,10 @@ export function applyAppearance(appearance: Appearance | null) {
     applyTheme(appearance ? appearance.themeMode : root.dataset.theme) ===
     "dark";
   // The tokens are derived in @xcode/shared/appearance, which reads each brand colour against the surface it sits on.
-  const specs = branding ? deriveBrandTokens(branding, dark) : [];
+  const specs =
+    branding && hasOwnColours(branding)
+      ? deriveBrandTokens(branding, dark)
+      : [];
   for (const token of BRAND_TOKEN_NAMES) {
     const spec = specs.find((candidate) => candidate.token === token);
     if (!spec) root.style.removeProperty(cssVar(token));

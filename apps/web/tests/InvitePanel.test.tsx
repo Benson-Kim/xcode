@@ -69,7 +69,7 @@ it("takes the token off the address bar before anything is sent, then confirms t
     phoneNumber: "0733520614",
   });
 
-  fireEvent.change(screen.getByLabelText("New PIN"), {
+  fireEvent.change(screen.getByLabelText("PIN"), {
     target: { value: "5826" },
   });
   fireEvent.change(screen.getByLabelText("Repeat PIN"), {
@@ -172,7 +172,7 @@ it("goes back to the number when the minted code ran out while the PIN was chose
   render(<InvitePanel stores={{}} />);
   await screen.findByLabelText("Mobile number");
   typeNumber("0733520614");
-  fireEvent.change(await screen.findByLabelText("New PIN"), {
+  fireEvent.change(await screen.findByLabelText("PIN"), {
     target: { value: "5826" },
   });
   fireEvent.change(screen.getByLabelText("Repeat PIN"), {

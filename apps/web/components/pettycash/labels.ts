@@ -1,4 +1,4 @@
-import { weekdayIndex, weekdayName } from "@xcode/shared/dates";
+import { shortMonthName, weekdayIndex, weekdayName } from "@xcode/shared/dates";
 import type { Formatter } from "@xcode/shared/format";
 import type { PettyCashEntry } from "@xcode/shared/pettyCash";
 
@@ -18,6 +18,10 @@ export const longDay = (formats: Formatter, date: string) =>
 
 export const entryLabel = (formats: Formatter, entry: PettyCashEntry) =>
   `${entrySubject(entry)}, ${formats.kes(entry.total)}`;
+
+// "8 Oct": a day of an earlier date, named beside a count.
+export const shortDay = (date: string) =>
+  `${Number(date.slice(8, 10))} ${shortMonthName(Number(date.slice(5, 7)) - 1)}`;
 
 // Units as entered, up to three decimals ("11.875", "4.5", "1,001"), in the organization's language.
 export function unitsFormat(locale: string) {

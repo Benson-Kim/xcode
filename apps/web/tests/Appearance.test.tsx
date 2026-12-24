@@ -60,7 +60,7 @@ it("applies the organization's branding, formats and preferences across the app"
         new Response(
           JSON.stringify(
             input.includes("appearance")
-              ? appearance()
+              ? appearance({ logo: "data:image/png;base64,AAAA" })
               : input.includes("dashboard")
                 ? dashboard
                 : {
@@ -79,6 +79,11 @@ it("applies the organization's branding, formats and preferences across the app"
 
   expect(await screen.findByText("North Star")).toBeInTheDocument();
   expect(screen.getByText("Demo Fleet")).toBeInTheDocument();
+  expect(screen.getByAltText("North Star")).toHaveAttribute(
+    "src",
+    "data:image/png;base64,AAAA",
+  );
+  expect(screen.queryByAltText("XCODE")).not.toBeInTheDocument();
   await waitFor(() =>
     expect(
       document.documentElement.style.getPropertyValue("--color-blue"),

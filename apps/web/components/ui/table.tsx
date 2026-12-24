@@ -27,6 +27,7 @@ export function DataTable({
   id,
   className,
   footer,
+  footerWhenEmpty = false,
   children,
 }: {
   columns: Column[];
@@ -42,6 +43,8 @@ export function DataTable({
   className?: string;
   // Totals row(s) under the list (<tr> elements).
   footer?: ReactNode;
+  // Keep the footer under the empty message, as a filtered list does with its count.
+  footerWhenEmpty?: boolean;
   children?: ReactNode;
 }) {
   return (
@@ -88,7 +91,9 @@ export function DataTable({
               </>
             )}
           </tbody>
-          {footer && !loading && !isEmpty && <tfoot>{footer}</tfoot>}
+          {footer && !loading && (!isEmpty || footerWhenEmpty) && (
+            <tfoot>{footer}</tfoot>
+          )}
         </table>
       </div>
     </div>

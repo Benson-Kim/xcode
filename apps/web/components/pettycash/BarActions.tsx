@@ -10,28 +10,26 @@ import { pettyCashExportPath } from "@xcode/shared/reports";
 import { useFormats } from "../../lib/formats";
 import { ExportMenu } from "../reports/ExportMenu";
 import type { useReportExport } from "../reports/exportReport";
-import { Button } from "../ui";
+import { Button, TickIcon } from "../ui";
 
 type Range = { from: string; to: string };
 
-// The approve button at the end of the bar (the design's pcApproveBtn): the ticked entries when there are any,
-// otherwise everything waiting in what is shown, "day" for all managers, "these" for one, "all" over several days,
-// "all KDU 142D" for one vehicle. The status filter and the search never narrow it.
+// The approve button under the bar (the design's pcApproveBtn): the ticked entries when there are any, otherwise
+// everything waiting on the days shown, of the manager and the vehicle chosen, with how many and what they come to.
+// The status filter and the search never narrow it.
 export function ApproveButton({
   ticked,
-  canApproveDay,
   range,
   holderId,
-  vehicle,
+  vehicleId,
   figures,
   busy,
   onApprove,
 }: {
   ticked: PettyCashEntry[];
-  canApproveDay: boolean;
   range: Range;
   holderId: string;
-  vehicle?: { id: string; registration: string };
+  vehicleId: string;
   figures: PettyCashFigures | PettyCashWaiting | undefined;
   busy: boolean;
   onApprove: (path: string, body: unknown, nothing: string) => void;
@@ -39,7 +37,7 @@ export function ApproveButton({
   const formats = useFormats();
   const narrowed = {
     ...(holderId ? { holderId } : {}),
-    ...(vehicle ? { vehicleId: vehicle.id } : {}),
+    ...(vehicleId ? { vehicleId } : {}),
   };
   if (ticked.length)
     return (
@@ -59,10 +57,10 @@ export function ApproveButton({
           )
         }
       >
-        {`Approve ${ticked.length}, ${formats.kes(ticked.reduce((sum, entry) => sum + entry.total, 0))}`}
+        <TickIcon />
+        {`Approve ${ticked.length} selected · ${formats.formatNumber(ticked.reduce((sum, entry) => sum + entry.total, 0))}`}
       </Button>
     );
-  if (!canApproveDay) return null;
   const oneDay = range.from === range.to;
   const none = !figures?.waitingCount;
   return (
@@ -81,7 +79,10 @@ export function ApproveButton({
         )
       }
     >
-      {`Approve ${vehicle ? `all ${vehicle.registration}`.trimEnd() : oneDay ? (holderId ? "these" : "day") : "all"}${none ? "" : `, ${formats.kes(figures.waiting)}`}`}
+      <TickIcon />
+      {none
+        ? "Approve"
+        : `Approve ${figures.waitingCount} · ${formats.formatNumber(figures.waiting)}`}
     </Button>
   );
 }

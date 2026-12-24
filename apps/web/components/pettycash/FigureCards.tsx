@@ -6,7 +6,7 @@ import { useFormats } from "../../lib/formats";
 import { BandSkeleton } from "../revenue/RegPlate";
 import { BandFigure, BandTerm } from "../ui";
 
-// Cash balance = Opening balance + Cash issued - Expenses - Credit notes, as the terms of the headline card.
+// Cash balance = Opening balance + Cash issued - Spent - Credit notes, as the terms of the headline card.
 export function FigureCards({
   overview,
   label,
@@ -39,6 +39,7 @@ export function FigureCards({
       />
       <BandTerm
         op="+"
+        moneyIn
         label="Cash issued"
         value={
           figures.cashReceived < 0
@@ -48,7 +49,7 @@ export function FigureCards({
       />
       <BandTerm
         op={"−"}
-        label="Expenses"
+        label="Spent"
         value={formats.formatNumber(figures.expenses)}
       />
       <BandTerm

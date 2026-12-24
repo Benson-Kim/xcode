@@ -387,6 +387,15 @@ export function servePettyCash(options: Options = {}) {
           pageNumber,
           pageSize,
           total: items.length,
+          amount: items.reduce(
+            (sum, entry) =>
+              entry.status === "rejected"
+                ? sum
+                : entry.kind === "credit"
+                  ? sum - entry.total
+                  : sum + entry.total,
+            0,
+          ),
         });
       }
       return json({}, 404);

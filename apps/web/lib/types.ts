@@ -91,6 +91,7 @@ export type PersonModule = { name: string; held: number; total: number };
 export type PersonDevice = {
   id: string;
   name: string | null;
+  kind: "phone" | "web";
   trustedAt: string;
   lastUsedAt: string | null;
 };

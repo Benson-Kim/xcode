@@ -1,17 +1,23 @@
 import type { ReactNode } from "react";
 
-import { Brand } from "../Brand";
+import logo from "../../assets/brand/login-logo-on-dark.svg";
+import photo from "../../assets/brand/login-tea-estate.jpg";
 
-// The sign-in screen around its form: the brand on one side, the form on the other.
+// The sign-in screen around its form: the photo with the logo on glass, and the form on a card.
 export function AuthFrame({ children }: { children: ReactNode }) {
   return (
-    <div className="signin min-h-screen">
-      <header className="side">
-        <Brand size={46} />
-        <div className="cos">XCODE Web v2.33</div>
+    <div className="signin">
+      <header className="siphoto">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={photo.src} alt="" />
+        <div className="siglass">
+          {/* eslint-disable-next-line @next/next/no-img-element */}
+          <img src={logo.src} alt="XCODE, Safe and Reliable" />
+        </div>
       </header>
-      <main className="formside">
-        <div className="box">{children}</div>
+      <main className="sipane">
+        <i className="sixmark" aria-hidden="true" />
+        <div className="sicard">{children}</div>
       </main>
     </div>
   );
