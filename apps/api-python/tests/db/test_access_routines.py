@@ -2853,7 +2853,7 @@ def test_the_sign_in_pane_lists_live_devices_most_recent_first(
     jane = _signed_in(app_conn, owner_conn, owner)
     trust(owner_conn, jane["id"], "old", name="Old phone", last_used_at=T0 - 2 * HOUR)
     trust(owner_conn, jane["id"], "gone", name="Gone", revoked=True)
-    trust(owner_conn, jane["id"], "once", name="Once", remembered=False)
+    trust(owner_conn, jane["id"], "once", name="Once", remembered=False, last_used_at=T0 - HOUR)
     trust(owner_conn, jane["id"], "cafe", name="Cafe PC", kind="web", remembered=False)
     set_user(owner_conn, jane["id"], last_signed_in_at=T0 - HOUR)
     pane = _read(app_conn, "people_get", owner, jane["id"])["sign_in"]
