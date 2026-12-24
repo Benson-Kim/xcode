@@ -673,7 +673,7 @@ export function AuthPanel() {
               {resendWait.left > 0
                 ? retryAt
                   ? `New code at ${retryWords(retryAt)}`
-                  : `New code in 0:${String(resendWait.left).padStart(2, "0")}`
+                  : `New code in ${Math.floor(resendWait.left / 60)}:${String(resendWait.left % 60).padStart(2, "0")}`
                 : "Send a new code"}
             </button>
             <button

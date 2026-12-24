@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 
-const WAIT_SECONDS = 59;
+// The server sends no second code within a minute (identity.code_caps).
+const WAIT_SECONDS = 60;
 
 // The seconds until another code may be asked for: a minute from when the last one was sent, or until a given time.
 export function useResendWait() {

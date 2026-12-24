@@ -271,7 +271,9 @@ it("says when a wrong code was the last try and a new one has been sent, and sen
     expect(
       await screen.findByText("Wrong code. A new code has been sent."),
     ).toBeInTheDocument();
-    const wait = screen.getByRole("button", { name: /^New code in 0:5\d$/ });
+    const wait = screen.getByRole("button", {
+      name: /^New code in (1:00|0:5\d)$/,
+    });
     expect(wait).toBeDisabled();
     await act(async () => {
       await vi.advanceTimersByTimeAsync(60_000);
