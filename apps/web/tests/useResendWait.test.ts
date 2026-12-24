@@ -19,3 +19,14 @@ it("holds a new code back for the whole minute the server waits", () => {
   act(() => vi.advanceTimersByTime(500));
   expect(result.current.left).toBe(0);
 });
+
+it("offers a new code within half a second of the minute when another was sent meanwhile", () => {
+  const { result } = renderHook(() => useResendWait());
+  act(() => result.current.restart());
+  act(() => vi.advanceTimersByTime(100));
+  act(() => result.current.restart());
+  act(() => vi.advanceTimersByTime(60_000));
+  expect(result.current.left).toBe(1);
+  act(() => vi.advanceTimersByTime(500));
+  expect(result.current.left).toBe(0);
+});

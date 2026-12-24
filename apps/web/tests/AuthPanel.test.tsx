@@ -276,7 +276,7 @@ it("says when a wrong code was the last try and a new one has been sent, and sen
     });
     expect(wait).toBeDisabled();
     await act(async () => {
-      await vi.advanceTimersByTimeAsync(60_000);
+      await vi.advanceTimersByTimeAsync(60_500);
     });
     fireEvent.click(screen.getByRole("button", { name: "Send a new code" }));
     await waitFor(() =>
