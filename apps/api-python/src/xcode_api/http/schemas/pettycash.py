@@ -15,7 +15,7 @@ from pydantic import Field
 
 from ...domain.pettycash import EntryKind, EntryState, OverviewPeriod
 from ...domain.setup import ExpenseBucket
-from .common import Amount, ApiModel, Instant, Money
+from .common import Amount, ApiModel, Instant, Money, Page
 from .expenses import ExpenseAllocationBody
 
 Version = Annotated[int | None, Field(ge=-(2**63), le=2**63 - 1)]
@@ -137,6 +137,15 @@ class PettyCashWaitingDto(ApiModel):
     waiting_count: int
 
 
+class PettyCashEarlierDto(ApiModel):
+    waiting: Money
+    waiting_count: int
+    waiting_since: date | None
+    sent_back_count: int
+    sent_back_on: date | None
+    sent_back_item: str | None
+
+
 class PettyCashFloatDto(ApiModel):
     holder_id: UUID
     name: str
@@ -165,6 +174,7 @@ class PettyCashOverviewDto(ApiModel):
     floats: list[PettyCashFloatDto]
     vehicles: list[PettyCashVehicleOptionDto] = Field(default_factory=list)
     vehicle_waiting: PettyCashWaitingDto | None = None
+    earlier: PettyCashEarlierDto | None = None
 
 
 class PettyCashGroupDto(ApiModel):
@@ -212,6 +222,10 @@ class PettyCashEntryDto(ApiModel):
     can_reject: bool
     can_reopen: bool
     group: PettyCashGroupDto | None = None
+
+
+class PettyCashEntryPageDto(Page[PettyCashEntryDto]):
+    amount: Money
 
 
 class PettyCashVehicleOptionDto(ApiModel):

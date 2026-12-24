@@ -120,15 +120,18 @@ def trust(
     name: str | None = None,
     remembered: bool = True,
     last_used_at: datetime = T0,
+    kind: str = "phone",
 ) -> None:
     """A trusted-device row: by default trusted by its id alone (v2.11), used at ``T0``."""
     owner.execute(
         "INSERT INTO identity.trusted_devices (user_id, device_id, revoked, trust_expires_at, "
-        "token_hash, name, remembered, trusted_at, last_used_at) "
-        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s) ON CONFLICT (user_id, device_id) DO UPDATE "
-        "SET revoked = EXCLUDED.revoked, trust_expires_at = EXCLUDED.trust_expires_at, "
+        "token_hash, name, remembered, trusted_at, last_used_at, kind) "
+        "VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s) "
+        "ON CONFLICT (user_id, device_id) DO UPDATE SET revoked = EXCLUDED.revoked, "
+        "trust_expires_at = EXCLUDED.trust_expires_at, "
         "token_hash = EXCLUDED.token_hash, name = EXCLUDED.name, "
-        "remembered = EXCLUDED.remembered, last_used_at = EXCLUDED.last_used_at",
+        "remembered = EXCLUDED.remembered, kind = EXCLUDED.kind, "
+        "last_used_at = EXCLUDED.last_used_at",
         (
             user_id,
             device,
@@ -139,6 +142,7 @@ def trust(
             remembered,
             min(last_used_at, T0),
             last_used_at,
+            kind,
         ),
     )
 
@@ -345,6 +349,7 @@ class Auth:
         code_hash: str = CODE_HASH,
         replacement_hash: str = NEW_CODE_HASH,
         name: str | None = None,
+        kind: str = "phone",
         trust: bool = True,
         token_hash: str | None = None,
         refresh_hash: str | None = None,
@@ -361,6 +366,7 @@ class Auth:
             code_hash,
             replacement_hash,
             name,
+            kind,
             trust,
             token_hash,
             refresh_hash or new_token_hash(),
@@ -536,6 +542,7 @@ class Auth:
         checked_hash: str | None = PIN_HASH,
         pin_hash: str = NEW_PIN_HASH,
         name: str | None = None,
+        kind: str = "phone",
         trust: bool = True,
         token_hash: str | None = None,
         refresh_hash: str | None = None,
@@ -555,6 +562,7 @@ class Auth:
             checked_hash if purpose == "pin_reset" else None,
             pin_hash,
             name,
+            kind,
             trust,
             token_hash,
             refresh_hash or new_token_hash(),

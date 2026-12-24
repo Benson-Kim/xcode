@@ -31,6 +31,7 @@ _RUNS = ("0123456789", "9876543210")
 
 _REFUSAL = AuthEnvelope(EnvelopeStatus.AUTHENTICATION_FAILED)
 _SUPERSEDED = AuthEnvelope(EnvelopeStatus.REFRESH_SUPERSEDED)
+_PHONES_FULL = AuthEnvelope(EnvelopeStatus.PHONES_FULL)
 _INVALID_REQUEST = AuthEnvelope(EnvelopeStatus.INVALID_REQUEST)
 _SERVICE_UNAVAILABLE = AuthEnvelope(EnvelopeStatus.SERVICE_UNAVAILABLE)
 _INVALID_PIN = AuthEnvelope(EnvelopeStatus.INVALID_PIN, minimum_pin_length=PIN_LENGTH)
@@ -49,6 +50,7 @@ _PLAIN = MappingProxyType(
         AuthOutcomeKind.BLOCKED: _REFUSAL,
         AuthOutcomeKind.CODE_RESENT: _REFUSAL,
         AuthOutcomeKind.PIN_CHANGED: _REFUSAL,
+        AuthOutcomeKind.NOT_REGISTERED: _REFUSAL,
     }
 )
 
@@ -67,6 +69,7 @@ _STEP = MappingProxyType(
         AuthOutcomeKind.BLOCKED: EnvelopeStatus.BLOCKED,
         AuthOutcomeKind.CODE_RESENT: EnvelopeStatus.CODE_RESENT,
         AuthOutcomeKind.PIN_CHANGED: EnvelopeStatus.PIN_CHANGED,
+        AuthOutcomeKind.NOT_REGISTERED: EnvelopeStatus.NOT_REGISTERED,
     }
 )
 
@@ -146,13 +149,19 @@ def envelope_for(outcome: AuthOutcome) -> AuthEnvelope:
 def step_envelope_for(outcome: AuthOutcome, *, masked: bool = True) -> AuthEnvelope:
     """The number-first routes' envelope of an outcome: the status, the code's purpose, the
     tries left of a refused PIN or code, the problem of a refused new PIN, and the masked
-    address unless ``masked`` is false (the answers that must not tell an unknown number
-    apart: "Forgot PIN" and "Send a new code")."""
+    address unless ``masked`` is false ("Send a new code", where the client already
+    has it). ``retry_after_seconds`` beside a code step means the hourly or daily cap stopped
+    the code: none was sent, and the next may be asked for after that long."""
+    if outcome.refusal is SignInRefusal.PHONES_FULL:
+        return _PHONES_FULL
     status = _STEP[outcome.outcome]
     return AuthEnvelope(
         status,
         masked_email=outcome.masked_email
-        if masked and status is EnvelopeStatus.VERIFICATION_REQUIRED
+        if masked and status in (EnvelopeStatus.VERIFICATION_REQUIRED, EnvelopeStatus.PIN_LOCKED)
+        else None,
+        retry_after_seconds=outcome.retry_after_seconds
+        if status in (EnvelopeStatus.VERIFICATION_REQUIRED, EnvelopeStatus.CODE_RESENT)
         else None,
         minimum_pin_length=PIN_LENGTH if status is EnvelopeStatus.INVALID_PIN else None,
         purpose=outcome.purpose

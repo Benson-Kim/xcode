@@ -2105,7 +2105,7 @@ def test_remove_all_is_logged_as_trusted_device_removed(
     assert (row["id"], row["version"], row["outcome"]) == (jane["id"], 1, "updated")
     entry = change_log(owner_conn, owner.org)[-1]
     assert (entry["section"], entry["entity_id"]) == ("signIn", jane["id"])
-    assert entry["reason"] == "Trusted device removed, Jane Njeri"
+    assert entry["reason"] == "Phone removed, Phone 2; Phone removed, Jane Njeri"
     assert entry["before"] == '{"Status":"Not signed in yet","Devices":["Phone 2",null]}'
     assert entry["after"] == '{"Status":"Not signed in yet","Devices":[]}'
 
@@ -2602,7 +2602,7 @@ def test_removing_one_device_leaves_the_others(
     _resolves(app_conn, jane["id"], 0)
     assert user_row(owner_conn, jane["id"])["security_version"] == 0
     entry = change_log(owner_conn, owner.org)[-1]
-    assert (entry["section"], entry["reason"]) == ("signIn", "Trusted device removed, Jane Njeri")
+    assert (entry["section"], entry["reason"]) == ("signIn", "Phone removed, Tablet, Jane Njeri")
     assert entry["before"] == '{"Status":"Active","Devices":["Tablet",null]}'
     assert entry["after"] == '{"Status":"Active","Devices":[null]}'
     assert len(audit_events(owner_conn, owner.org, "person.device_removed")) == 1
@@ -2675,6 +2675,8 @@ def test_the_sign_in_actions_need_the_sign_in_right(
     if action == "reset":
         _pin_reset_refused(app_conn, office, jane["id"], "XC403", "permission_missing")
     elif action == "device":
+        # The right to edit the person is enough for a phone.
+        set_override(owner_conn, office, "people.edit", granted=False)
         _device_remove_refused(app_conn, office, jane["id"], row_id, "XC403", "permission_missing")
     else:
         _sign_out_refused(app_conn, office, jane["id"], "XC403", "permission_missing")
@@ -2852,14 +2854,16 @@ def test_the_sign_in_pane_lists_live_devices_most_recent_first(
     trust(owner_conn, jane["id"], "old", name="Old phone", last_used_at=T0 - 2 * HOUR)
     trust(owner_conn, jane["id"], "gone", name="Gone", revoked=True)
     trust(owner_conn, jane["id"], "once", name="Once", remembered=False)
+    trust(owner_conn, jane["id"], "cafe", name="Cafe PC", kind="web", remembered=False)
     set_user(owner_conn, jane["id"], last_signed_in_at=T0 - HOUR)
     pane = _read(app_conn, "people_get", owner, jane["id"])["sign_in"]
     assert pane["status"] == "active"
     assert pane["lock"] is None
     assert pane["email"] == "jane@example.com"
     assert pane["last_signed_in_at"] is not None
-    assert [d["name"] for d in pane["devices"]] == [None, "Old phone"]
-    assert set(pane["devices"][0]) == {"id", "name", "trusted_at", "last_used_at"}
+    # A phone counts from its first sign-in; a browser only once it is remembered.
+    assert [d["name"] for d in pane["devices"]] == [None, "Once", "Old phone"]
+    assert set(pane["devices"][0]) == {"id", "name", "kind", "trusted_at", "last_used_at"}
     listed = _people(app_conn, owner, None, None)["items"]
     assert all(item["sign_in"] is None for item in listed)
 

@@ -57,6 +57,7 @@ OVERVIEW_KEYS = [
     "floats",
     "vehicles",
     "vehicleWaiting",
+    "earlier",
 ]
 PERMISSION_KEYS = [
     "holderId",
@@ -624,7 +625,8 @@ async def test_the_entry_filters_are_comma_lists_trimmed_and_deduplicated(yard: 
     )
     page = ok(response)
     assert count == 2
-    assert list(page) == ["items", "pageNumber", "pageSize", "total"]
+    assert list(page) == ["items", "pageNumber", "pageSize", "total", "amount"]
+    assert page["amount"] == 300
     assert (page["pageNumber"], page["pageSize"], page["total"]) == (1, 100, 1)
     assert [list(e) for e in page["items"]] == [ENTRY_KEYS]
     both = ok(

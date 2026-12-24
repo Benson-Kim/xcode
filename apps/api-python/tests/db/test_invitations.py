@@ -331,7 +331,7 @@ def test_the_link_with_the_persons_number_stores_a_first_setup_code_for_the_devi
 ) -> None:
     result = _redeem(app_conn, jane.token, device="phone-a", code_hash=NEW_CODE_HASH)
     assert result["outcome"] == "verification_required"
-    assert (result["purpose"], result["masked_email"]) == ("first_setup", "j***@example.com")
+    assert (result["purpose"], result["masked_email"]) == ("first_setup", "j•••e@example.com")
     stored = codes(owner_conn, jane.user_id)
     assert [(c["purpose"], c["device_id"], c["code_hash"]) for c in stored] == [
         ("first_setup", "phone-a", NEW_CODE_HASH)

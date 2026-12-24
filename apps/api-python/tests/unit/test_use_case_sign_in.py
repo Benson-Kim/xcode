@@ -80,7 +80,7 @@ async def test_a_new_device_gets_its_code_mailed_before_the_reply(kit: AuthKit) 
 
     assert kit.calls == ["account_lookup", "pins.verify", "sign_in", "mail.send_now"]
     assert envelope == AuthEnvelope(
-        EnvelopeStatus.VERIFICATION_REQUIRED, masked_email="j***@example.com"
+        EnvelopeStatus.VERIFICATION_REQUIRED, masked_email="j•••e@example.com"
     )
     (mail,) = kit.mail.mails
     (code,) = kit.identity.codes(user_id)

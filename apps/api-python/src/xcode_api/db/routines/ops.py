@@ -24,6 +24,7 @@ from ...domain.identity import (
     ReviewAccountCreation,
     RevokedSessions,
     SeededDemo,
+    SignInsReset,
     UserProvisioning,
 )
 from ..pool import check_connection
@@ -34,6 +35,7 @@ from ..types import (
     provisioned_user,
     removed_user,
     revoked_sessions,
+    sign_ins_reset,
 )
 
 READINESS_BUDGET_SECONDS = 10.0
@@ -89,7 +91,7 @@ class OpsRoutines:
         self,
         operator: str,
         action: str,
-        target: str,
+        target: str | None,
         detail: Mapping[str, Any],
     ) -> None:
         await call(
@@ -126,6 +128,17 @@ class OpsRoutines:
 
     async def revoke_sessions(self, command: OperatorRequest) -> RevokedSessions:
         return revoked_sessions(await self._operator_call("ops_revoke_sessions", command))
+
+    async def reset_sign_ins(self, operator: str, request_id: str, now: datetime) -> SignInsReset:
+        rows = await call(
+            self._pool,
+            "ops_reset_sign_ins",
+            operator,
+            request_id,
+            now,
+            timeout_seconds=SEED_TIMEOUT_SECONDS,
+        )
+        return sign_ins_reset(_document(rows, "ops_reset_sign_ins"))
 
     async def account_state(self, command: OperatorRequest) -> AccountSummary:
         return account_summary(await self._operator_call("ops_account_state", command))

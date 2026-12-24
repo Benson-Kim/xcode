@@ -295,7 +295,7 @@ def test_step_8_the_right_pin_on_an_untrusted_device_issues_a_new_device_code(
     )
     result = auth.sign_in(account.user_id, device=UNTRUSTED, pin_ok=True)
     assert result["outcome"] == "verification_required"
-    assert (result["masked_email"], result["purpose"]) == ("j***@example.com", "new_device")
+    assert (result["masked_email"], result["purpose"]) == ("j•••e@example.com", "new_device")
     assert (result["code_issued"], result["email"]) == (True, account.email)
     stored = codes(owner_conn, account.user_id)
     issued = next(c for c in stored if c["id"] == UUID(result["code_id"]))
@@ -1492,9 +1492,9 @@ def test_the_number_step_routes_by_account_state(
     answers = [auth.start(), auth.start(phone=UNKNOWN)]
     assert [(a["outcome"], a["purpose"]) for a in answers] == [
         ("pin_required", None),
-        ("pin_required", None),
+        ("not_registered", None),
     ]
-    _assert_attempt(owner_conn, "start", "pin_required", "unknown_number", None)
+    _assert_attempt(owner_conn, "start", "refused", "unknown_number", None)
     newcomer = make_account(
         operator_conn, owner_conn, email="new@example.com", phone="0722000001", pin=False
     )
@@ -1502,13 +1502,14 @@ def test_the_number_step_routes_by_account_state(
     assert (first["outcome"], first["purpose"], first["masked_email"]) == (
         "verification_required",
         "first_setup",
-        "n***@example.com",
+        "n•••w@example.com",
     )
     set_user(owner_conn, account.user_id, pin_reset_required=True)
     reset = auth.start()
     assert (reset["outcome"], reset["purpose"]) == ("verification_required", "pin_reset")
     set_user(owner_conn, account.user_id, pin_reset_required=False, failed_attempts=5)
-    assert auth.start()["outcome"] == "pin_locked"
+    locked = auth.start()
+    assert (locked["outcome"], locked["masked_email"]) == ("pin_locked", "j•••e@example.com")
     set_user(owner_conn, account.user_id, failed_attempts=0, untrusted_failed_attempts=5)
     assert auth.start()["outcome"] == "pin_locked"
     _with_token(owner_conn, account)
@@ -1560,7 +1561,8 @@ def test_an_unknown_number_counts_down_and_locks_like_a_real_one(
     assert auth.pin(pin_ok=False)["outcome"] == "pin_locked"
     assert auth.pin(phone=UNKNOWN, pin_ok=False, checked_hash=None)["outcome"] == "pin_locked"
     assert auth.pin(phone=UNKNOWN, pin_ok=True, checked_hash=None)["outcome"] == "pin_locked"
-    assert auth.start()["outcome"] == auth.start(phone=UNKNOWN)["outcome"] == "pin_locked"
+    assert auth.start()["outcome"] == "pin_locked"
+    assert auth.start(phone=UNKNOWN)["outcome"] == "not_registered"
     assert _counters(owner_conn, account.user_id) == (0, 5)
 
 
@@ -1769,7 +1771,9 @@ def test_device_token_is_stored_only_as_its_digest(
         "Jane phone",
         True,
     )
-    assert [r["reason"] for r in _sign_in_log(owner_conn, account.user_id)] == ["Device trusted"]
+    assert [r["reason"] for r in _sign_in_log(owner_conn, account.user_id)] == [
+        "Phone registered, Jane phone"
+    ]
 
 
 def test_a_device_trusted_with_a_token_is_not_trusted_by_its_id_on_the_old_routes(
@@ -1829,7 +1833,7 @@ def test_a_pin_reset_removes_every_other_device(
     ]
     assert live_tokens(owner_conn, account.user_id) == 1
     assert [r["reason"] for r in _sign_in_log(owner_conn, account.user_id)] == [
-        "PIN reset with a code; Device trusted"
+        "PIN reset with a code; Phone registered, New phone"
     ]
 
 
@@ -1837,7 +1841,9 @@ def test_an_untrusted_sign_in_gives_a_session_but_not_a_remembered_device(
     auth: Auth, owner_conn: Conn, account: Account
 ) -> None:
     store_code(owner_conn, account.user_id, "new_device", "borrowed")
-    result = auth.check_code("new_device", device="borrowed", trust=False, token_hash=TOKEN_HASH)
+    result = auth.check_code(
+        "new_device", device="borrowed", trust=False, kind="web", token_hash=TOKEN_HASH
+    )
     assert (result["outcome"], result["device_token_issued"]) == ("authenticated", False)
     device = device_row(owner_conn, account.user_id, "borrowed")
     assert device is not None
@@ -1903,7 +1909,7 @@ def test_own_devices_are_listed_and_removed(
     with pytest.raises(psycopg.Error):
         auth.resolve(account.user_id, 0, device=PHONE_DEVICE)
     assert [r["reason"] for r in _sign_in_log(owner_conn, account.user_id)] == [
-        "Trusted device removed"
+        "Phone removed, Jane phone"
     ]
     with pytest.raises(psycopg.Error) as again:
         auth.device_remove(account.user_id, UUID(listed[0]["id"]))

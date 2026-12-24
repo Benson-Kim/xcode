@@ -26,6 +26,7 @@ SERVICE_ONLY = {
     "organization_not_single": "provisioning only; the CLI prints the code",
     "seed_development_only": "demo seed only; the CLI prints the code",
     "seed_exists": "demo seed only; the CLI prints the code",
+    "sign_ins_already_reset": "the go-live reset only; the CLI prints the code",
     "review_phone_differs": "App Review login only; the CLI prints the code",
 }
 # Trigger functions are backstops behind the routines' own checks; a request that reaches one

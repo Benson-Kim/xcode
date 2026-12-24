@@ -18,6 +18,7 @@ from ...domain.identity import (
     AccountLookup,
     AuthEnvelope,
     CodePurpose,
+    DeviceKind,
     PinCompletion,
     UserStatus,
 )
@@ -43,6 +44,7 @@ class CompletePinCommand:
     device_id: str
     purpose: CodePurpose
     device_name: str | None = None
+    device_kind: DeviceKind = DeviceKind.PHONE
     trust: bool = True
     step: bool = False
 
@@ -99,6 +101,7 @@ class CompletePin:
                 checked_pin_hash=checked,
                 pin_hash=pin_hash,
                 device_name=command.device_name,
+                device_kind=command.device_kind,
                 trust=trust,
                 device_token_hash=None
                 if device_token is None

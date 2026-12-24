@@ -13,7 +13,7 @@ from uuid import UUID
 from pydantic import BaseModel, ConfigDict
 from pydantic.alias_generators import to_camel
 
-from ...domain.identity import AuthEnvelope, CodePurpose, EnvelopeStatus, PinProblem
+from ...domain.identity import AuthEnvelope, CodePurpose, DeviceKind, EnvelopeStatus, PinProblem
 from ...domain.identity import TrustedDeviceView as TrustedDeviceRecord
 from ...domain.invitations import InviteProblem
 from ...domain.values import DeviceId, DeviceName, DeviceToken, PhoneNumber, Pin, VerificationCode
@@ -21,6 +21,7 @@ from .auth import storable
 from .common import ApiModel, Instant
 
 _PURPOSES = frozenset(p.value for p in CodePurpose)
+_DEVICE_KINDS = frozenset(k.value for k in DeviceKind)
 _NEW_PIN_PURPOSES = frozenset({CodePurpose.FIRST_SETUP.value, CodePurpose.PIN_RESET.value})
 
 
@@ -48,6 +49,17 @@ class _StepFields(BaseModel):
     @property
     def name(self) -> str | None:
         return DeviceName.parse(self.device_name)
+
+
+class _TrustFields(_StepFields):
+    """``deviceKind``, ``phone`` (the default, as released phones send none) or ``web``, and
+    ``trustDevice`` (default true)."""
+
+    device_kind: str = DeviceKind.PHONE.value
+    trust_device: bool = True
+
+    def _trust_valid(self) -> bool:
+        return self.device_kind in _DEVICE_KINDS
 
 
 class _TokenFields(_StepFields):
@@ -81,16 +93,16 @@ class PinRequest(_TokenFields):
         )
 
 
-class CodeStepRequest(_StepFields):
-    """``POST /auth/code``: ``purpose``, ``code`` and ``trustDevice`` (default true)."""
+class CodeStepRequest(_TrustFields):
+    """``POST /auth/code``: the trust fields, ``purpose`` and ``code``."""
 
     purpose: str = ""
     code: str = ""
-    trust_device: bool = True
 
     def shape_valid(self) -> bool:
         return (
             self._base_valid(self.purpose, self.code)
+            and self._trust_valid()
             and self.purpose in _PURPOSES
             and len(self.code) <= VerificationCode.MAX_LENGTH
         )
@@ -112,18 +124,18 @@ class ForgotPinRequest(_StepFields):
         return self._base_valid()
 
 
-class NewPinRequest(_StepFields):
+class NewPinRequest(_TrustFields):
     """``POST /auth/pin/new``: ``purpose`` (``first_setup`` or ``pin_reset``), ``code``, the
-    new ``pin`` and ``trustDevice`` (default true)."""
+    new ``pin`` and the trust fields."""
 
     purpose: str = ""
     code: str = ""
     pin: str = ""
-    trust_device: bool = True
 
     def shape_valid(self) -> bool:
         return (
             self._base_valid(self.purpose, self.code, self.pin)
+            and self._trust_valid()
             and self.purpose in _NEW_PIN_PURPOSES
             and len(self.code) <= VerificationCode.MAX_LENGTH
             and len(self.pin) <= Pin.MAX_LENGTH

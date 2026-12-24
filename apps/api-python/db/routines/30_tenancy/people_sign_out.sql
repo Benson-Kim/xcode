@@ -1,5 +1,5 @@
 -- api.people_sign_out(p_actor_id uuid, p_organization_id uuid, p_request_id text, p_user_id uuid, p_now timestamptz) RETURNS api.write_result
--- Purpose: "Remove all": remove every trusted device of a visible person with their refresh tokens and unused codes (their access tokens fail session resolution at once) and log it in the signIn section as "Trusted device removed, {First Last}"; unchanged when no live device or refresh token is left.
+-- Purpose: "Remove all": remove every trusted device of a visible person with their refresh tokens and unused codes (their access tokens fail session resolution at once) and log it in the signIn section as "Phone removed, {name}" for each phone and "Trusted device removed" for browsers, then ", {First Last}"; unchanged when no live device or refresh token is left.
 -- Callers: TenancyRoutines.sign_out_person; SignOutPerson (POST /setup/people/{id}/sign-out).
 -- Reads: tenancy.memberships, identity.users, identity.trusted_devices, identity.refresh_tokens, and what tenancy.person_in_view, tenancy.role_of and tenancy.sign_in_snapshot read. Writes: identity.trusted_devices, identity.refresh_tokens, identity.verification_codes, and through tenancy.record_change tenancy.change_log, tenancy.audit_events and tenancy.organizations.settings_version.
 -- Raises: XC403 not_member via tenancy.enter_organization, XC403 permission_missing via tenancy.enter_organization, XC422 people_self_sign_out, XC404 not_found, XC403 people_owner_edit.
@@ -20,6 +20,7 @@ SET search_path = pg_catalog, pg_temp
 AS $$
 DECLARE
   v_member tenancy.memberships;
+  v_words text;
   v_before json;
   v_after json;
 BEGIN
@@ -58,11 +59,15 @@ BEGIN
   END IF;
 
   v_before := tenancy.sign_in_snapshot(p_user_id, p_now);
+  v_words := coalesce(
+    nullif(array_to_string(identity.removed_words(p_user_id, p_now), '; '), ''),
+    'Trusted device removed'
+  );
   PERFORM identity.remove_devices(p_user_id, p_now);
   v_after := tenancy.sign_in_snapshot(p_user_id, p_now);
   PERFORM tenancy.record_change(
     'signIn', p_user_id, NULL, v_before, v_after,
-    'Trusted device removed, ' || v_member.first_name || ' ' || v_member.last_name,
+    v_words || ', ' || v_member.first_name || ' ' || v_member.last_name,
     'person.sessions_revoked', p_user_id::text, v_before::jsonb, v_after::jsonb, p_now
   );
   RETURN ROW(p_user_id, v_member.version, 'updated')::api.write_result;

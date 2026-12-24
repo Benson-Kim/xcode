@@ -8,10 +8,11 @@ import dataclasses
 import functools
 import json
 import re
-from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping
+from collections.abc import Awaitable, Callable, Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import UTC, date, datetime, timedelta
 from decimal import ROUND_HALF_EVEN, ROUND_HALF_UP, Context, Decimal
+from math import ceil
 from pathlib import Path
 from typing import Any
 from uuid import UUID, uuid4, uuid5
@@ -59,6 +60,7 @@ from xcode_api.domain.identity import (
     CodeWithdrawal,
     CreatedReviewAccount,
     DemoSeeding,
+    DeviceKind,
     DeviceListing,
     DeviceRemoval,
     DeviceRevocation,
@@ -78,6 +80,7 @@ from xcode_api.domain.identity import (
     SessionCheck,
     SessionContext,
     SignInRefusal,
+    SignInsReset,
     SignInStatus,
     TokenRefresh,
     TokenSignOut,
@@ -102,6 +105,7 @@ from xcode_api.domain.pettycash import (
     PettyCashDashboard,
     PettyCashDayApproval,
     PettyCashDecision,
+    PettyCashEarlier,
     PettyCashEntriesApproval,
     PettyCashEntry,
     PettyCashEntryPage,
@@ -357,7 +361,7 @@ class FakeOpsRepository:
         return RateLimitDecision(allowed=True, remaining=limit, retry_after_seconds=window_seconds)
 
     async def record_operator_action(
-        self, operator: str, action: str, target: str, detail: Mapping[str, Any]
+        self, operator: str, action: str, target: str | None, detail: Mapping[str, Any]
     ) -> None:
         self.operator_actions.append(
             {"operator": operator, "action": action, "target": target, "detail": dict(detail)}
@@ -431,6 +435,17 @@ class FakeOpsRepository:
         devices, account.trusted_devices = account.trusted_devices, 0
         tokens, account.live_refresh_tokens = account.live_refresh_tokens, 0
         return RevokedSessions(account.user_id, devices, tokens)
+
+    async def reset_sign_ins(self, operator: str, request_id: str, now: datetime) -> SignInsReset:
+        if any(a["action"] == "reset-sign-ins" for a in self.operator_actions):
+            raise Conflict(code="sign_ins_already_reset")
+        live = [a for a in self.accounts.values() if a.status is UserStatus.ACTIVE]
+        for account in live:
+            account.security_version += 1
+            account.failed_attempts = account.untrusted_failed_attempts = 0
+            account.trusted_devices = account.live_refresh_tokens = 0
+        await self.record_operator_action(operator, "reset-sign-ins", None, {})
+        return SignInsReset(reset=len(live), kept=0)
 
     async def account_state(self, command: OperatorRequest) -> AccountSummary:
         account = self._find(command, "account-state")
@@ -584,12 +599,25 @@ def role_permissions(role: str) -> tuple[str, ...]:
     return held_permissions(role_rights(role), role)
 
 
+def _removed_words(devices: Sequence[PersonDevice]) -> str:
+    """``identity.removed_words`` joined as the people routines join them."""
+    oldest = sorted(devices, key=lambda d: (d.trusted_at, str(d.id)))
+    words = [
+        ", ".join(["Phone removed", *([d.name] if d.name else [])])
+        for d in oldest
+        if d.kind is DeviceKind.PHONE
+    ]
+    if any(d.kind is DeviceKind.WEB for d in devices):
+        words.append("Trusted device removed")
+    return "; ".join(words)
+
+
 def mask_email(email: str) -> str:
-    """``identity.mask_email``: the first character, ``***`` and everything from the first ``@``."""
+    """``identity.mask_email``: first and last characters of the name, ``•••`` between."""
     at = email.find("@")
     if at <= 0:
-        return "***"
-    return email[0] + "***" + email[at:]
+        return "•••"
+    return email[0] + "•••" + (email[at - 1] if at > 2 else "") + email[at:]
 
 
 @dataclass(slots=True)
@@ -654,6 +682,7 @@ class FakeDevice:
     last_used_at: datetime = T0
     signed_out_at: datetime | None = None
     row_id: UUID = field(default_factory=uuid4)
+    kind: DeviceKind = DeviceKind.PHONE
 
     def live(self, now: datetime) -> bool:
         return (
@@ -1241,8 +1270,23 @@ class FakeIdentityRepository:
             and not replacement
             and any(c.created_at + COOLDOWN > now for c in counted)
         )
-        hourly = sum(1 for c in counted if c.created_at > now - timedelta(hours=1))
-        return not (cooling or hourly >= HOURLY_CODES or len(counted) >= DAILY_CODES)
+        return not (cooling or self._cap_wait(user_id, now) is not None)
+
+    def _cap_wait(self, user_id: UUID, now: datetime) -> int | None:
+        """``identity.cap_wait``: the seconds until the hourly and daily caps allow a code."""
+        sent = sorted(
+            (c.created_at for c in self._codes if c.user_id == user_id and not c.withdrawn),
+            reverse=True,
+        )
+        free = [
+            sent[limit - 1] + window
+            for limit, window in (
+                (HOURLY_CODES, timedelta(hours=1)),
+                (DAILY_CODES, timedelta(days=1)),
+            )
+            if len(sent) >= limit and sent[limit - 1] + window > now
+        ]
+        return ceil((max(free) - now).total_seconds()) if free else None
 
     def _issue_code(
         self,
@@ -1305,13 +1349,14 @@ class FakeIdentityRepository:
             code_id=stored.code_id,
         )
 
-    @staticmethod
     def _issued(
+        self,
         kind: AuthOutcomeKind,
         user: FakeUser,
         code: FakeCode | None,
         purpose: CodePurpose,
         *,
+        capped_at: datetime | None = None,
         masked: bool = True,
         refusal: SignInRefusal | None = None,
     ) -> AuthOutcome:
@@ -1323,6 +1368,9 @@ class FakeIdentityRepository:
             code_issued=code is not None,
             code_id=code.code_id if code else None,
             email=user.email if code else None,
+            retry_after_seconds=self._cap_wait(user.user_id, capped_at)
+            if capped_at is not None and code is None
+            else None,
         )
 
     def _matching_code(
@@ -1359,11 +1407,24 @@ class FakeIdentityRepository:
             )
         return code, None, False, None
 
+    def _phones_full(self, user_id: UUID, device_id: str, now: datetime) -> bool:
+        """``identity.phones_full``: three other live phones are registered."""
+        others = [
+            d
+            for d in self._devices
+            if d.user_id == user_id
+            and d.device_id != device_id
+            and d.kind is DeviceKind.PHONE
+            and d.live(now)
+        ]
+        return len(others) >= 3
+
     def _trust_device(
         self,
         user_id: UUID,
         device_id: str,
         name: str | None,
+        kind: DeviceKind,
         token_hash: str | None,
         remembered: bool,
         trust_days: int | None,
@@ -1378,6 +1439,7 @@ class FakeIdentityRepository:
         device.trust_expires_at = expires_at
         device.token_hash = token_hash if remembered else None
         device.name = name if name is not None else device.name
+        device.kind = kind
         device.remembered = remembered
         device.trusted_at = now
         device.last_used_at = now
@@ -1452,25 +1514,15 @@ class FakeIdentityRepository:
     def _start(self, command: NumberCheck) -> AuthOutcome:
         user = self._by_phone(command.phone)
         if user is None:
-            if self._unknown_pin_tries(command.phone) >= PIN_TRIES:
-                self._remember(
-                    command.phone,
-                    command.device_id,
-                    "start",
-                    "pin_locked",
-                    "unknown_number",
-                    command.now,
-                )
-                return AuthOutcome(AuthOutcomeKind.PIN_LOCKED, refusal=SignInRefusal.UNKNOWN_NUMBER)
             self._remember(
                 command.phone,
                 command.device_id,
                 "start",
-                "pin_required",
+                "refused",
                 "unknown_number",
                 command.now,
             )
-            return AuthOutcome(AuthOutcomeKind.PIN_REQUIRED, refusal=SignInRefusal.UNKNOWN_NUMBER)
+            return AuthOutcome(AuthOutcomeKind.NOT_REGISTERED, refusal=SignInRefusal.UNKNOWN_NUMBER)
         if user.status is not UserStatus.ACTIVE or self._policy_for(user) is None:
             return AuthOutcome(AuthOutcomeKind.BLOCKED, refusal=SignInRefusal.INACTIVE)
         if user.pin_hash is None or user.pin_reset_required:
@@ -1484,13 +1536,20 @@ class FakeIdentityRepository:
                 False,
                 command.now,
             )
-            return self._issued(AuthOutcomeKind.VERIFICATION_REQUIRED, user, code, purpose)
+            return self._issued(
+                AuthOutcomeKind.VERIFICATION_REQUIRED, user, code, purpose, capped_at=command.now
+            )
         trusted = self._trusted(
             user.user_id, command.device_id, command.device_token_hash or "", command.now
         )
         if self._locked_for(user, trusted):
-            return AuthOutcome(AuthOutcomeKind.PIN_LOCKED, refusal=SignInRefusal.LOCKED)
+            return self._locked_step(user, SignInRefusal.LOCKED)
         return AuthOutcome(AuthOutcomeKind.PIN_REQUIRED)
+
+    def _locked_step(self, user: FakeUser, refusal: SignInRefusal) -> AuthOutcome:
+        return AuthOutcome(
+            AuthOutcomeKind.PIN_LOCKED, refusal=refusal, masked_email=mask_email(user.email)
+        )
 
     # --- api.auth_sign_in -------------------------------------------------------------------
 
@@ -1571,16 +1630,18 @@ class FakeIdentityRepository:
                 False,
                 now,
             )
-            return self._issued(AuthOutcomeKind.VERIFICATION_REQUIRED, user, code, purpose)
+            return self._issued(
+                AuthOutcomeKind.VERIFICATION_REQUIRED, user, code, purpose, capped_at=now
+            )
         trusted = self._trusted(
             user.user_id, command.device_id, command.device_token_hash or "", now
         )
         if self._locked_for(user, trusted):
-            return AuthOutcome(AuthOutcomeKind.PIN_LOCKED, refusal=SignInRefusal.LOCKED)
+            return self._locked_step(user, SignInRefusal.LOCKED)
         if not command.pin_ok or user.pin_hash != command.checked_pin_hash:
             count = self._count_wrong_pin(user, trusted)
             if count >= PIN_TRIES:
-                return AuthOutcome(AuthOutcomeKind.PIN_LOCKED, refusal=SignInRefusal.WRONG_PIN)
+                return self._locked_step(user, SignInRefusal.WRONG_PIN)
             return self._refused(SignInRefusal.WRONG_PIN, PIN_TRIES - count)
         if not trusted:
             code = self._issue_code(
@@ -1593,7 +1654,11 @@ class FakeIdentityRepository:
                 now,
             )
             return self._issued(
-                AuthOutcomeKind.VERIFICATION_REQUIRED, user, code, CodePurpose.NEW_DEVICE
+                AuthOutcomeKind.VERIFICATION_REQUIRED,
+                user,
+                code,
+                CodePurpose.NEW_DEVICE,
+                capped_at=now,
             )
         user.failed_attempts = 0
         return self._issue_session(user, command.device_id, command.refresh_token_hash, policy, now)
@@ -1657,6 +1722,7 @@ class FakeIdentityRepository:
                     command.purpose,
                     masked=False,
                     refusal=SignInRefusal.WRONG_CODE,
+                    capped_at=now,
                 )
             return self._refused(failure, tries_left)
         if command.purpose is not CodePurpose.NEW_DEVICE:
@@ -1664,6 +1730,10 @@ class FakeIdentityRepository:
         policy = self._policy_for(user)
         if policy is None:
             return self._refused(SignInRefusal.INACTIVE)
+        if command.device_kind is DeviceKind.PHONE and self._phones_full(
+            user.user_id, command.device_id, now
+        ):
+            return self._refused(SignInRefusal.PHONES_FULL)
         code.consumed = True
         user.failed_attempts = 0
         user.untrusted_failed_attempts = 0
@@ -1671,6 +1741,7 @@ class FakeIdentityRepository:
             user.user_id,
             command.device_id,
             command.device_name,
+            command.device_kind,
             command.device_token_hash,
             command.trust,
             command.trust_days,
@@ -1739,7 +1810,12 @@ class FakeIdentityRepository:
             else None
         )
         return self._issued(
-            AuthOutcomeKind.VERIFICATION_REQUIRED, user, code, command.purpose, masked=False
+            AuthOutcomeKind.VERIFICATION_REQUIRED,
+            user,
+            code,
+            command.purpose,
+            masked=False,
+            capped_at=now if allowed else None,
         )
 
     # --- api.auth_verify_device -------------------------------------------------------------
@@ -1762,11 +1838,20 @@ class FakeIdentityRepository:
         policy = self._policy_for(user)
         if policy is None:
             return self._refused(SignInRefusal.INACTIVE)
+        if self._phones_full(user.user_id, command.device_id, command.now):
+            return self._refused(SignInRefusal.PHONES_FULL)
         code.consumed = True
         user.failed_attempts = 0
         user.untrusted_failed_attempts = 0
         self._trust_device(
-            user.user_id, command.device_id, None, None, True, command.trust_days, command.now
+            user.user_id,
+            command.device_id,
+            None,
+            DeviceKind.PHONE,
+            None,
+            True,
+            command.trust_days,
+            command.now,
         )
         return self._issue_session(
             user, command.device_id, command.refresh_token_hash, policy, command.now
@@ -1834,14 +1919,26 @@ class FakeIdentityRepository:
                 command.now,
             )
         )
+        masked = (
+            mask_email(user.email)
+            if command.purpose is CodePurpose.PIN_RESET and refusal is None
+            else None
+        )
         if code is None:
-            return AuthOutcome(AuthOutcomeKind.SILENT, refusal=refusal, purpose=command.purpose)
+            return AuthOutcome(
+                AuthOutcomeKind.SILENT,
+                refusal=refusal,
+                purpose=command.purpose,
+                masked_email=masked,
+                retry_after_seconds=None if blocked else self._cap_wait(user.user_id, command.now),
+            )
         return AuthOutcome(
             AuthOutcomeKind.CHECK_EMAIL,
             purpose=command.purpose,
             code_issued=True,
             code_id=code.code_id,
             email=user.email,
+            masked_email=masked,
         )
 
     def _verify_code(self, command: CodeCheck) -> AuthOutcome:
@@ -1900,6 +1997,7 @@ class FakeIdentityRepository:
             user.user_id,
             command.device_id,
             command.device_name,
+            command.device_kind,
             command.device_token_hash,
             command.trust,
             command.trust_days,
@@ -2801,6 +2899,7 @@ class FakeTenancyRepository:
             return WriteResult(
                 id=member.user_id, version=member.version, outcome=WriteOutcome.UNCHANGED
             )
+        words = _removed_words(member.devices)
         before = member.sign_in_snapshot()
         member.devices.clear()
         self._record(
@@ -2809,7 +2908,7 @@ class FakeTenancyRepository:
             member.user_id,
             before,
             member.sign_in_snapshot(),
-            f"Trusted device removed, {member.first_name} {member.last_name}",
+            f"{words}, {member.first_name} {member.last_name}",
         )
         return WriteResult(id=member.user_id, version=member.version, outcome=WriteOutcome.UPDATED)
 
@@ -2849,10 +2948,15 @@ class FakeTenancyRepository:
         return WriteResult(id=member.user_id, version=member.version, outcome=WriteOutcome.UPDATED)
 
     async def remove_person_device(self, command: PersonDeviceRemoval) -> WriteResult:
-        member = self._sign_in_target(command.context, command.user_id, "people_self_sign_in")
+        member = self._sign_in_target(
+            command.context, command.user_id, "people_self_sign_in", "people.sign_in", "people.edit"
+        )
         device = next((d for d in member.devices if d.id == command.device_id), None)
         if device is None:
             raise NotFound(code="not_found")
+        if device.kind is not DeviceKind.PHONE:
+            self._enter(command.context, "people.sign_in")
+        words = _removed_words([device])
         before = member.sign_in_snapshot()
         member.devices.remove(device)
         self._record(
@@ -2861,7 +2965,7 @@ class FakeTenancyRepository:
             member.user_id,
             before,
             member.sign_in_snapshot(),
-            f"Trusted device removed, {member.first_name} {member.last_name}",
+            f"{words}, {member.first_name} {member.last_name}",
         )
         return WriteResult(id=member.user_id, version=member.version, outcome=WriteOutcome.UPDATED)
 
@@ -2914,7 +3018,6 @@ class FakeTenancyRepository:
             if new_email != member.email
             else [(SignInNoticeKind.CURRENT, new_email)]
         )
-        local, _, domain = new_email.partition("@")
         for kind, address in kinds:
             notice = PendingSignInNotice(
                 uuid4(),
@@ -2924,7 +3027,7 @@ class FakeTenancyRepository:
                 member.first_name,
                 actor_name,
                 self.name,
-                f"{local[:1]}***@{domain}" if kind is SignInNoticeKind.OLD else None,
+                mask_email(new_email) if kind is SignInNoticeKind.OLD else None,
             )
             self.sign_in_notices.append((member.user_id, notice))
 
@@ -3232,8 +3335,18 @@ class FakeTenancyRepository:
         zone = ZoneInfo(self.sections["localization"]["time_zone"])
         return self.business_date or context.now.astimezone(zone).date()
 
-    def _sign_in_target(self, context: TenantContext, user_id: UUID, self_code: str) -> FakeMember:
-        actor = self._enter(context, "people.sign_in")
+    def _sign_in_target(
+        self, context: TenantContext, user_id: UUID, self_code: str, *rights: str
+    ) -> FakeMember:
+        """The person acted on; any one of ``rights`` will do, ``people.sign_in`` when none."""
+        for right in rights[:-1]:
+            try:
+                actor = self._enter(context, right)
+                break
+            except Forbidden:
+                continue
+        else:
+            actor = self._enter(context, rights[-1] if rights else "people.sign_in")
         if user_id == context.actor_id:
             raise RuleViolation(code=self_code)
         member = self.members.get(user_id)
@@ -6721,6 +6834,31 @@ class FakePettyCashRepository:
                 for v in self._seen_vehicles(actor)
             ),
             vehicle_waiting=vehicle_waiting,
+            earlier=self._earlier(actor, [e for e in seen if position(e) == 0]),
+        )
+
+    def _earlier(self, actor: _PcActor, before: list[FakePettyCashEntry]) -> PettyCashEarlier:
+        waiting = [e for e in before if _pc_ready(e)] if actor.holds("approve_item") else []
+        back = sorted(
+            (
+                e
+                for e in before
+                if e.kind == 2
+                and e.status == 1
+                and e.sent_back_note is not None
+                and e.holder_id == actor.id
+                and (actor.earliest is None or e.entry_date >= actor.earliest)
+            ),
+            key=lambda e: (e.entry_date, e.id),
+        )
+        item = back[0].expense_item_id if back else None
+        return PettyCashEarlier(
+            waiting=_pc_sum(e.total for e in waiting),
+            waiting_count=len(waiting),
+            waiting_since=min((e.entry_date for e in waiting), default=None),
+            sent_back_count=len(back),
+            sent_back_on=back[0].entry_date if back else None,
+            sent_back_item=self.setup.items[item].name if item else None,
         )
 
     async def entries(self, query: PettyCashEntryQuery) -> PettyCashEntryPage:
@@ -6774,11 +6912,15 @@ class FakePettyCashRepository:
                 and (not statuses or _pc_status_word(e) in statuses)
                 and matches(e)
             ),
-            key=lambda e: (e.entry_date, e.kind, e.id),
+            key=lambda e: (e.entry_date, e.kind, _pc_place(e), e.id),
         )
         shown = found[(page - 1) * size : page * size]
         return PettyCashEntryPage(
-            items=tuple(self._document(e, actor) for e in shown), total=len(found)
+            items=tuple(self._document(e, actor) for e in shown),
+            total=len(found),
+            amount=_pc_sum(
+                -e.total if e.kind == 3 else e.total for e in found if e.kind != 2 or e.status != 4
+            ),
         )
 
     async def options(self, query: PettyCashOptionsQuery) -> PettyCashOptions:
@@ -7567,6 +7709,11 @@ def _pc_effect_of(kind: int, status: int | None, total: Decimal) -> Decimal:
 
 def _pc_effect(entry: FakePettyCashEntry) -> Decimal:
     return _pc_effect_of(entry.kind, entry.status, entry.total)
+
+
+def _pc_place(e: FakePettyCashEntry) -> int:
+    word = _pc_status_word(e)
+    return 0 if word is None else ("sentBack", "waiting", "approved", "rejected").index(word)
 
 
 def _pc_status_word(entry: FakePettyCashEntry) -> str | None:

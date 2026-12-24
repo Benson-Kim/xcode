@@ -67,11 +67,13 @@ def test_normalize_phone(executor: Conn, raw: str | None, normalized: str | None
 @pytest.mark.parametrize(
     ("email", "masked"),
     [
-        ("jane.doe@example.com", "j***@example.com"),
-        ("b@example.com", "b***@example.com"),
-        ("@example.com", "***"),
-        ("no-at-sign", "***"),
-        (None, "***"),
+        ("jane.doe@example.com", "j•••e@example.com"),
+        ("ann@example.com", "a•••n@example.com"),
+        ("al@example.com", "a•••@example.com"),
+        ("b@example.com", "b•••@example.com"),
+        ("@example.com", "•••"),
+        ("no-at-sign", "•••"),
+        (None, "•••"),
     ],
 )
 def test_mask_email(executor: Conn, email: str | None, masked: str) -> None:
@@ -183,6 +185,12 @@ def _caps(
     )
 
 
+def _wait(executor: Conn, user_id: UUID, *, now: Any = T0) -> int | None:
+    return _scalar(  # type: ignore[no-any-return]
+        executor, "SELECT identity.cap_wait(%s, %s)", (user_id, now)
+    )
+
+
 def test_codes_are_capped_at_one_a_minute_and_five_an_hour_per_person(
     executor: Conn, owner_conn: Conn, account: Account
 ) -> None:
@@ -196,6 +204,7 @@ def test_codes_are_capped_at_one_a_minute_and_five_an_hour_per_person(
         owner_conn, account.user_id, "new_device", "other", created_at=created, consumed=True
     )
     assert _caps(executor, account.user_id) is False
+    assert _wait(executor, account.user_id) is None
     assert _caps(executor, account.user_id, skip=True) is True
     assert _caps(executor, account.user_id, replacement=True) is True
     assert _caps(executor, account.user_id, now=created + timedelta(minutes=1)) is True
@@ -239,6 +248,8 @@ def test_code_caps_allow_five_codes_an_hour(
         withdrawn=True,
     )
     assert _caps(executor, account.user_id, skip=True) is False
+    assert _wait(executor, account.user_id) == 10 * 60
+    assert _wait(executor, account.user_id, now=T0 + timedelta(minutes=10)) is None
     # The oldest of the five leaves the rolling hour.
     assert _caps(executor, account.user_id, skip=True, now=T0 + timedelta(minutes=11)) is True
 
@@ -256,6 +267,7 @@ def test_code_caps_allow_ten_codes_a_day(
             consumed=True,
         )
     assert _caps(executor, account.user_id, skip=True) is False
+    assert _wait(executor, account.user_id) == 60 * 60
     assert _caps(executor, account.user_id, skip=True, now=T0 + timedelta(hours=2)) is True
 
 

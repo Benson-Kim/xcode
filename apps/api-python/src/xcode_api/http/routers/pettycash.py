@@ -34,7 +34,7 @@ from ...domain.reports import PDF_CONTENT_TYPE, XLSX_CONTENT_TYPE
 from ..dependencies import container, current_caller
 from ..responses import file_response, respond
 from ..routing import SetupRoute
-from ..schemas.common import Page, problem_responses
+from ..schemas.common import problem_responses
 from ..schemas.pettycash import (
     ApprovePettyCashDay,
     ApprovePettyCashEntries,
@@ -42,6 +42,7 @@ from ..schemas.pettycash import (
     PettyCashDashboardDto,
     PettyCashDayApproved,
     PettyCashEntryDto,
+    PettyCashEntryPageDto,
     PettyCashOptionsDto,
     PettyCashOverviewDto,
     RemovePettyCashEntry,
@@ -128,7 +129,7 @@ async def get_overview(
 @router.get(
     "/entries",
     operation_id="ListPettyCashEntries",
-    response_model=Page[PettyCashEntryDto],
+    response_model=PettyCashEntryPageDto,
     responses=problem_responses(400, 403, 404),
 )
 async def list_entries(
@@ -160,11 +161,12 @@ async def list_entries(
         )
     )
     return respond(
-        Page[PettyCashEntryDto](
+        PettyCashEntryPageDto(
             items=[PettyCashEntryDto.from_record(entry) for entry in entries.items],
             page_number=page,
             page_size=page_size,
             total=entries.total,
+            amount=entries.amount,
         )
     )
 

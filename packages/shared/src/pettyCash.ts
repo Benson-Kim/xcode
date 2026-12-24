@@ -130,6 +130,17 @@ export interface PettyCashWaiting {
   waitingCount: number;
 }
 
+// What is left on the days before the ones shown: expenses waiting, for someone who may approve them, and this
+// person's own expenses that came back. The dates are of the first of each.
+export interface PettyCashEarlier {
+  waiting: number;
+  waitingCount: number;
+  waitingSince: string | null;
+  sentBackCount: number;
+  sentBackOn: string | null;
+  sentBackItem: string | null;
+}
+
 // A week starts on the organization's first day of the week; from and to are the days the figures cover.
 export interface PettyCashOverview {
   businessDate: string;
@@ -145,6 +156,8 @@ export interface PettyCashOverview {
   vehicles?: PettyCashVehicleOption[];
   // Null unless a vehicleId was asked; the figures and floats never follow the vehicle.
   vehicleWaiting?: PettyCashWaiting | null;
+  // Optional for older servers.
+  earlier?: PettyCashEarlier | null;
 }
 
 // from and to go together (at most 367 days, from not after the business date). With them the server ignores date and
@@ -204,6 +217,9 @@ export interface PettyCashEntryPage {
   pageNumber: number;
   pageSize: number;
   total: number;
+  // What every entry found comes to, on every page: rejected expenses left out, credit notes against cash.
+  // Optional for older servers.
+  amount?: number;
 }
 
 export interface PettyCashEntryQuery {

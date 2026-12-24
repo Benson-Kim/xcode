@@ -94,7 +94,7 @@ async def test_filters_narrow_the_log(api: AuthApi, owner: Member) -> None:
     assert today["total"] == 6
     sign_in = ok(await api.client.get("/setup/history?section=signIn", headers=owner.headers))
     assert [(i["section"], i["reason"], i["entityId"]) for i in sign_in["items"]] == [
-        ("signIn", "PIN set at first sign in; Device trusted", str(owner.user_id))
+        ("signIn", "PIN set at first sign in; Phone registered", str(owner.user_id))
     ]
     assert sign_in["items"][0]["after"] == '{"Status":"Active","Devices":[null]}'
 

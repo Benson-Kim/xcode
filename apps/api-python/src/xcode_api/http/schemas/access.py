@@ -99,6 +99,7 @@ class ModuleAccessDto(ApiModel):
 class PersonDeviceDto(ApiModel):
     id: UUID
     name: str | None
+    kind: str
     trusted_at: datetime
     last_used_at: datetime
 

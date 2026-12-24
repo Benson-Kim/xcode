@@ -150,6 +150,19 @@ class PettyCashWaiting:
 
 
 @dataclass(frozen=True, slots=True)
+class PettyCashEarlier:
+    """What is left on the days before the ones shown: expenses waiting, for someone who may
+    approve them, and the caller's own sent-back expenses they may still change."""
+
+    waiting: Decimal
+    waiting_count: int
+    waiting_since: date | None
+    sent_back_count: int
+    sent_back_on: date | None
+    sent_back_item: str | None
+
+
+@dataclass(frozen=True, slots=True)
 class PettyCashFloat:
     """One float over all its entries the caller may see."""
 
@@ -181,6 +194,7 @@ class PettyCashOverview:
     floats: tuple[PettyCashFloat, ...]
     vehicles: tuple[PettyCashVehicleOption, ...] = ()
     vehicle_waiting: PettyCashWaiting | None = None
+    earlier: PettyCashEarlier | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -239,8 +253,12 @@ class PettyCashGroup:
 
 @dataclass(frozen=True, slots=True)
 class PettyCashEntryPage:
+    """``amount`` is what every entry found comes to, not only those on the page: a rejected
+    expense is left out and a credit note counts against cash."""
+
     items: tuple[PettyCashEntry, ...]
     total: int
+    amount: Decimal
 
 
 @dataclass(frozen=True, slots=True)

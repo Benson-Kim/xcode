@@ -31,7 +31,7 @@ def _notice(kind: SignInNoticeKind = SignInNoticeKind.OLD, **overrides: object) 
         "first_name": "Jane",
         "actor_name": "Olive Owner",
         "organization_name": "Metro Trans",
-        "new_address_hint": "j***@example.org" if kind is SignInNoticeKind.OLD else None,
+        "new_address_hint": "j•••e@example.org" if kind is SignInNoticeKind.OLD else None,
     }
     fields.update(overrides)
     return SignInNotice(**fields)  # type: ignore[arg-type]
@@ -45,13 +45,13 @@ def test_the_replaced_email_hears_the_new_one_only_masked() -> None:
         (
             "Hello Jane,",
             "Olive Owner changed the email you use to sign in to XCODE in Metro Trans. "
-            "It is now j***@example.org. This address no longer signs you in.",
+            "It is now j•••e@example.org. This address no longer signs you in.",
             SIGNED_OUT,
             UNEXPECTED,
         )
     )
     assert message.html is not None
-    assert "<strong>j***@example.org</strong>" in message.html
+    assert "<strong>j•••e@example.org</strong>" in message.html
 
 
 def test_without_a_hint_the_replaced_email_hears_only_that_it_no_longer_signs_in() -> None:
@@ -125,7 +125,7 @@ def test_a_name_cannot_inject_markup_into_the_html_part(field: str) -> None:
 
 
 def test_neither_the_message_nor_the_notice_repr_carries_an_address() -> None:
-    notice = _notice(to="secret.jane@example.com", new_address_hint="s***@example.org")
+    notice = _notice(to="secret.jane@example.com", new_address_hint="s•••e@example.org")
     text = repr(sign_in_change_message(notice)) + repr(notice)
     assert "secret.jane" not in text
     assert "s***" not in text

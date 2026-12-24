@@ -123,8 +123,8 @@ SERIALIZABLE transaction, so an old PIN never passed after a reset). The decisio
 
 The service generates the code before the call (so it can mail it) and the refresh token
 before the call (so it can return it); both are discarded when the routine does not use
-them. `masked_email` = first character of the stored email, `***`, then everything from the
-first `@`; `***` alone when there is no `@` or it comes first.
+them. `masked_email` = the first and last characters of the name with `•••` between (the
+first only when it has one or two), then everything from the first `@`; `•••` alone when there is no `@` or it comes first.
 
 ### 3.2 A03 verify-device (one statement)
 
@@ -327,6 +327,7 @@ are stored and served but never read by a flow.
 | `remove-user --email` | `api.ops_remove_user` | status `removed`, security version bump, every refresh token revoked; devices and membership untouched (parity) |
 | `clear-pause --email` | `api.ops_clear_pause` | clears `paused_until` and `failed_attempts`; never the untrusted cap (new; .NET had no such command) |
 | `revoke-sessions --email` | `api.ops_revoke_sessions` | security version bump; every device and token revoked (new) |
+| `reset-sign-ins --confirm` | `api.ops_reset_sign_ins` | the go-live reset, once per database (section 14) |
 | `account-state --email` | `api.ops_account_state` | status, pause, counters, device and token counts for a support call; never a hash (new) |
 | `review-account create --email --phone` | `api.ops_review_account_create` | the App Review login (new): an Owner of the one organization flagged as demo. The first run creates that organization beside any real one, with the demo seed's sample fleet, and never touches the real one; `provision-user` never works in the demo one and refuses its people. Prints a new four-digit PIN and six-digit code once; the code stands in for the emailed new-device code after the PIN (`identity.matching_code`), is stored as the API's keyed digest (so the command validates the API's full settings and is run again after `XCODE_AUTH_SIGNING_KEY` changes) and nothing over HTTP sets it. A second run replaces both and ends every session |
 | startup summary | `api.meta_unassigned_user_count` (as `xcode_app`) | the warning `{n} active users have no organization membership and cannot sign in` |
@@ -397,9 +398,10 @@ Body `{phoneNumber, deviceId, deviceToken, deviceName}` (`deviceToken` and `devi
 optional). `api.auth_start` locks the account row (or takes the `device:` advisory lock when
 there is no account) and answers, first match wins:
 
-1. The number does not normalise or has no account: the **simulated account** of section
-   12.14 a: `pin_locked` when the sign-in history holds five or more wrong-PIN tries for the
-   number's digest, else `pin_required`. Nothing else is written but the attempt row.
+1. The number does not normalise or has no account: `not_registered` (404), "This number is
+   not registered. Ask the office." No code is sent and nothing is written but the attempt
+   row. The design note of the new sign-in decides this (section 14); the later steps still simulate an
+   account (section 12.14 a).
 2. Blocked (user `removed`, or no active membership with a role): `blocked` (403).
 3. No PIN: issue a `first_setup` code for this device when the caps allow (silently
    otherwise) and answer `verification_required` with `purpose` `first_setup` and
@@ -591,8 +593,8 @@ the device), the phrases are joined with `; ` in event order, so each routine st
 | `PIN reset with a code` | A09, N06 (`pin_reset`) |
 | `PIN changed` | N07 |
 | `PIN locked after 5 wrong tries` | the wrong PIN that brings a scope's counter to five (A01, A02, N02, N07); the snapshot's `Status` becomes `Locked` |
-| `Device trusted` | A03, N03 (`new_device`), and joined to the PIN phrase on A06, A09 and N06 when the device is remembered |
-| `Trusted device removed` | A12, N09, S46, S11 |
+| `Device trusted` | a remembered web browser: A03, N03 (`new_device`), and joined to the PIN phrase on A06, A09 and N06; a phone logs `Phone registered, {name}` instead (section 14) |
+| `Trusted device removed` | a remembered web browser: A12, N09, S46, S11; each phone logs `Phone removed, {name}` instead (section 14) |
 | `PIN reset required` | S45 |
 
 Unknown numbers and people without an active membership write no change-log row (there is
@@ -652,8 +654,7 @@ untrusted device, and a pending forced reset all answer the same 401.
   the number step answers `pin_locked`, exactly as for a real account locked for new
   devices. "Forgot PIN" for it answers `verification_required` (no mail), and its code step
   counts down three wrong tries and answers `code_resent` (the history again), as for a real
-  account. N04 and N05 carry no `maskedEmail` for anyone, since an unknown number has no
-  address to mask; the code step reached from them shows no address. Timing: the number step runs no derivation for anyone; the PIN step runs one for
+  account. N04 carries no `maskedEmail`; N05 carries it for a registered number (section 14). Timing: the number step runs no derivation for anyone; the PIN step runs one for
   everyone (the dummy hash for unknown, blocked, PIN-less and reset-due accounts). The code
   mail is sent after the reply, so issuing one costs the same as not.
 - Residual risk (`docs/12-security.md` section 7): the number step tells an outsider that a
@@ -873,3 +874,34 @@ your PIN", with no second mailed code.
 - `tests/unit/test_invitation_mail.py`, `test_invitation_delivery.py` and
   `test_periodic_job.py`.
 - The A14 and S57 API tests.
+
+## 14. Registered phones and the go-live reset (built 2026-12-24)
+
+- **An unknown number is told so.** The number step answers `not_registered`. This replaces
+  the simulated `pin_required` of 12.14 a at that step only, as the design note asks: a
+  person who mistypes learns it at once. The cost: anyone can test which numbers are
+  registered, held back by the `auth` limit per address and recorded in the sign-in history.
+  A locked number also shows its masked email address at the PIN step, and "Forgot PIN"
+  answers with it, so the code step always names where the code went.
+- **A page refresh stays on the code step (web).** The tab keeps the number, purpose, masked
+  address and time sent in `sessionStorage` (`apps/web/lib/codeStep.ts`), never the code or a
+  PIN, until sign-in, Back, another number or ten minutes. No request is sent and no try is
+  used. The wait of a reached cap is kept too.
+- **A reached cap is told.** Past five codes in the hour or ten in the day (12.6), the code
+  steps answer `retryAfterSeconds` (`identity.cap_wait`) and the web says no code was sent and
+  when to try again. The caps are unchanged. The cost: whoever enters a registered number can
+  see that its cap is reached; "Forgot PIN" already names its masked address.
+- **Three phones.** `identity.trusted_devices.kind` is `phone` or `web`, from `deviceKind`
+  (the web proxy always sends `web`; a request without it is a phone). A person has at most
+  three live phones. A fourth is refused `phones_full` after its code is found right; no
+  phone is dropped to make room, and the same code works once one is removed. People who had
+  more before migration 0028 keep them. Browsers do not count.
+- **Who removes a phone.** Its owner, and anyone who may edit that person. A removed phone is
+  signed out on its next request. Logged "Phone registered, {name}" and "Phone removed,
+  {name}" in the `signIn` section, with who did it.
+- **The go-live reset.** `xcode-api reset-sign-ins --confirm` clears every PIN, phone,
+  remembered browser, session and code, once per database, and logs "Sign in reset for the
+  new system" once per person. People, rights and records stay. App review logins keep
+  theirs, since a store reviewer cannot read the emailed code (`docs/08-operability.md`).
+- Tests: `tests/db/test_registered_phones.py`, `tests/db/test_ops_reset_sign_ins.py`,
+  `tests/api/test_auth_steps.py`.

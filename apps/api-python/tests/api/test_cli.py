@@ -174,6 +174,23 @@ def test_revoke_sessions_revokes_devices_and_tokens(
 
 
 @pytest.mark.usefixtures("cli")
+def test_reset_sign_ins_runs_only_when_confirmed_and_only_once(
+    capsys: pytest.CaptureFixture[str], owner_conn: Conn
+) -> None:
+    _provision(capsys)
+    code, out = _run(capsys, "reset-sign-ins")
+    assert code == 2
+    assert "cannot be undone" in out and "--confirm" in out
+    assert _actions(owner_conn, "reset-sign-ins") == []
+    code, out = _run(capsys, "reset-sign-ins", "--confirm")
+    assert (code, _fields(out)) == (0, {"reset": "1", "kept": "0"})
+    code, out = _run(capsys, "reset-sign-ins", "--confirm")
+    assert (code, out.strip()) == (1, "refused: sign_ins_already_reset")
+    actions = _actions(owner_conn, "reset-sign-ins")
+    assert [(a["operator"], a["target"]) for a in actions] == [(OPERATOR, None)] * 2
+
+
+@pytest.mark.usefixtures("cli")
 def test_remove_user_marks_the_user_removed(
     capsys: pytest.CaptureFixture[str], owner_conn: Conn
 ) -> None:

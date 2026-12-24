@@ -28,6 +28,7 @@ from xcode_api.domain.identity import (
     CodeRequest,
     CodeResend,
     CodeWithdrawal,
+    DeviceKind,
     DeviceListing,
     DeviceRemoval,
     DeviceRevocation,
@@ -497,6 +498,7 @@ class World:
         code_hash: str = CODE_HASH,
         replacement_hash: str = NEW_CODE_HASH,
         name: str | None = None,
+        kind: DeviceKind = DeviceKind.PHONE,
         trust: bool = True,
         token: str | None = None,
         trust_days: int | None = None,
@@ -510,6 +512,7 @@ class World:
             code_hash,
             replacement_hash,
             name,
+            kind,
             trust,
             device_token_hash(token),
             self._fresh_hash(),
@@ -589,6 +592,7 @@ class World:
         new_pin_is_current: bool = False,
         checked_pin_hash: str | None = PIN_HASH,
         name: str | None = None,
+        kind: DeviceKind = DeviceKind.PHONE,
         trust: bool = True,
         token: str | None = None,
         trust_days: int | None = None,
@@ -605,6 +609,7 @@ class World:
             checked_pin_hash if purpose is CodePurpose.PIN_RESET else None,
             NEW_PIN_HASH,
             name,
+            kind,
             trust,
             device_token_hash(token),
             self._fresh_hash(),
@@ -1149,10 +1154,29 @@ def _expect(condition: bool) -> None:
     assert condition
 
 
+def _check_capped(codes: int, wait: timedelta) -> Callable[[Observation], None]:
+    """No code past the hourly or daily cap, and the time until the next one."""
+
+    def check(obs: Observation) -> None:
+        assert not obs.last.code_issued
+        assert obs.last.retry_after_seconds == wait.total_seconds()
+        assert len(obs.account.codes) == codes
+
+    return check
+
+
+def _both(*checks: Callable[[Observation], None]) -> Callable[[Observation], None]:
+    def check(obs: Observation) -> None:
+        for each in checks:
+            each(obs)
+
+    return check
+
+
 def _check_no_code(obs: Observation) -> None:
     step = obs.last
     assert (step.code_issued, step.code_id_set, step.email) == (False, False, None)
-    assert step.masked_email == "j***@example.com"
+    assert step.masked_email == "j•••e@example.com"
 
 
 def _check_skipped_cooldown(obs: Observation) -> None:
@@ -1241,7 +1265,7 @@ async def lookup_trusts_a_device_only_while_it_is_remembered_and_in_use(w: World
         await w.lookup(device=device)
 
 
-@case("pin_required", "unknown_number")
+@case("not_registered", "unknown_number")
 async def lookup_of_an_unknown_number_counts_a_pin_try_only_when_asked(w: World) -> None:
     await standard(w)
     for _ in range(6):
@@ -1250,11 +1274,11 @@ async def lookup_of_an_unknown_number_counts_a_pin_try_only_when_asked(w: World)
 
 
 @case("pin_locked", "unknown_number")
-async def five_pin_tries_in_the_lookup_lock_the_number_step_of_an_unknown_number(w: World) -> None:
+async def five_pin_tries_in_the_lookup_lock_the_pin_step_of_an_unknown_number(w: World) -> None:
     await standard(w)
     for _ in range(5):
         await w.lookup("0799999999")
-    await w.start(phone="0799999999")
+    await w.pin(phone="0799999999", pin_ok=False)
 
 
 @case("lookup", check=lambda o: _expect(_trusted_flags(o) == [True, False, True, True]))
@@ -1297,30 +1321,22 @@ def _check_no_code_stored(obs: Observation) -> None:
     assert obs.account.codes == ()
 
 
-@case("pin_required", "unknown_number", check=lambda o: _expect(o.last.purpose is None))
-async def start_of_an_unknown_number_answers_as_an_account_with_a_pin(w: World) -> None:
+@case("not_registered", "unknown_number", check=_check_no_code_stored)
+async def start_of_an_unknown_number_says_it_is_not_registered(w: World) -> None:
     await standard(w)
     await w.start(phone="0799999999")
 
 
-@case("pin_required", "unknown_number")
-async def start_of_a_non_normalising_number_answers_as_an_account_with_a_pin(w: World) -> None:
+@case("not_registered", "unknown_number")
+async def start_of_a_non_normalising_number_says_it_is_not_registered(w: World) -> None:
     await standard(w)
     await w.start(phone="12345")
 
 
-@case("pin_required", "unknown_number")
-async def start_of_an_unknown_number_after_four_pin_tries_still_asks_for_the_pin(
+@case("not_registered", "unknown_number")
+async def start_of_an_unknown_number_after_five_pin_tries_still_is_not_registered(
     w: World,
 ) -> None:
-    await standard(w)
-    for _ in range(4):
-        await w.pin(phone="0799999999", pin_ok=False)
-    await w.start(phone="0799999999")
-
-
-@case("pin_locked", "unknown_number")
-async def start_of_an_unknown_number_after_five_pin_tries_answers_pin_locked(w: World) -> None:
     await standard(w)
     for _ in range(5):
         await w.pin(phone="0799999999", pin_ok=False)
@@ -1344,7 +1360,7 @@ def _check_setup_code(purpose: str) -> Callable[[Observation], None]:
     def check(obs: Observation) -> None:
         step = obs.last
         assert step.purpose == purpose
-        assert step.masked_email == "j***@example.com"
+        assert step.masked_email == "j•••e@example.com"
         assert (step.code_issued, step.code_id_set, step.email) == (True, True, EMAIL)
         assert obs.account.codes == (_code_row(T0, purpose, UNTRUSTED, False, 0, T0 + 10 * MINUTE),)
 
@@ -1375,6 +1391,13 @@ async def start_asks_for_the_forced_reset_before_the_lock(w: World) -> None:
 async def start_without_a_pin_inside_the_cooldown_issues_no_code(w: World) -> None:
     ref = await standard(w, pin=False)
     await w.store_code(ref, CodePurpose.PIN_RESET, OTHER, created_at=T0 - timedelta(seconds=30))
+    await w.start()
+
+
+@case("verification_required", check=_check_capped(codes=5, wait=35 * MINUTE))
+async def start_without_a_pin_past_the_hourly_cap_says_how_long_to_wait(w: World) -> None:
+    ref = await standard(w, pin=False)
+    await codes_at(w, ref, [CodePurpose.FIRST_SETUP] * 5, first=5 * MINUTE, step=5 * MINUTE)
     await w.start()
 
 
@@ -1413,6 +1436,7 @@ def _check_start_locked(obs: Observation) -> None:
     account = obs.account
     assert (account.failed_attempts, account.untrusted_failed_attempts) == (5, 1)
     assert account.codes == ()
+    assert obs.last.masked_email == "j•••e@example.com"
 
 
 @case("pin_locked", "locked", check=_check_start_locked)
@@ -1457,6 +1481,69 @@ async def start_locked_for_new_devices_refuses_a_legacy_row_on_the_new_route(w: 
     ref = await standard(w)
     await w.set_user(ref, untrusted_failed_attempts=5)
     await w.start(device=TRUSTED, token=TOKEN)
+
+
+# --- three phones a person ------------------------------------------------------------------
+
+
+async def _with_phones(w: World, count: int) -> Ref:
+    """A person with ``count`` registered phones and a new-device code for another."""
+    ref = await standard(w)
+    await w.trust(ref, TRUSTED, revoked=True)
+    for number in range(count):
+        await w.trust(ref, f"phone-{number}", name=f"Phone {number}")
+    await w.store_code(ref, CodePurpose.NEW_DEVICE, UNTRUSTED)
+    return ref
+
+
+def _check_fourth_phone(obs: Observation) -> None:
+    assert obs.account.tokens_total == 0
+    assert [row[3] for row in obs.account.codes] == [False]
+
+
+@case("authenticated")
+async def the_third_phone_registers(w: World) -> None:
+    await _with_phones(w, 2)
+    await w.check_code(CodePurpose.NEW_DEVICE)
+
+
+@case("refused", "phones_full", check=_check_fourth_phone)
+async def a_fourth_phone_is_refused_and_its_code_kept(w: World) -> None:
+    await _with_phones(w, 3)
+    await w.check_code(CodePurpose.NEW_DEVICE)
+
+
+@case("refused", "phones_full", check=_check_fourth_phone)
+async def a_fourth_phone_that_asks_for_this_session_only_is_refused_too(w: World) -> None:
+    await _with_phones(w, 3)
+    await w.check_code(CodePurpose.NEW_DEVICE, trust=False)
+
+
+@case("refused", "phones_full", check=_check_fourth_phone)
+async def a_fourth_phone_on_the_released_route_is_refused(w: World) -> None:
+    await _with_phones(w, 3)
+    await w.verify_device()
+
+
+@case("authenticated")
+async def a_web_browser_does_not_count_among_the_phones(w: World) -> None:
+    await _with_phones(w, 3)
+    await w.check_code(CodePurpose.NEW_DEVICE, kind=DeviceKind.WEB)
+
+
+@case("authenticated")
+async def one_of_three_registered_phones_registers_again(w: World) -> None:
+    ref = await _with_phones(w, 3)
+    await w.store_code(ref, CodePurpose.NEW_DEVICE, "phone-1")
+    await w.check_code(CodePurpose.NEW_DEVICE, device="phone-1")
+
+
+@case("authenticated")
+async def a_removed_or_idle_phone_leaves_its_place(w: World) -> None:
+    ref = await _with_phones(w, 2)
+    await w.trust(ref, "removed-phone", revoked=True)
+    await w.trust(ref, "idle-phone", last_used_at=T0 - timedelta(days=90))
+    await w.check_code(CodePurpose.NEW_DEVICE)
 
 
 # --- the PIN step (pin) ---------------------------------------------------------------------
@@ -1626,7 +1713,7 @@ async def pin_right_on_a_token_trusted_device_signs_in_and_clears_only_its_scope
 def _check_new_device_code_by_pin(device: str) -> Callable[[Observation], None]:
     def check(obs: Observation) -> None:
         step, account = obs.last, obs.account
-        assert step.purpose == "new_device" and step.masked_email == "j***@example.com"
+        assert step.purpose == "new_device" and step.masked_email == "j•••e@example.com"
         assert (step.code_issued, step.code_id_set, step.email) == (True, True, EMAIL)
         assert account.codes == (_code_row(T0, "new_device", device, False, 0, T0 + 10 * MINUTE),)
         assert account.live_tokens == () and account.last_signed_in_at is None
@@ -1653,6 +1740,15 @@ async def pin_right_on_a_tokened_device_without_its_token_asks_for_a_code(w: Wor
 async def pin_right_on_a_legacy_device_row_asks_for_a_code_on_the_new_route(w: World) -> None:
     await standard(w)
     await w.pin(device=TRUSTED, token=TOKEN)
+
+
+@case("verification_required", check=_check_capped(codes=5, wait=35 * MINUTE))
+async def pin_right_on_an_untrusted_device_past_the_hourly_cap_says_how_long_to_wait(
+    w: World,
+) -> None:
+    ref = await standard(w)
+    await codes_at(w, ref, [CodePurpose.PIN_RESET] * 5, first=5 * MINUTE, step=5 * MINUTE)
+    await w.pin()
 
 
 @case("verification_required", check=_check_no_code)
@@ -2144,7 +2240,7 @@ async def step_7_the_two_scopes_count_separately(w: World) -> None:
 
 def _check_new_device_code(obs: Observation) -> None:
     step = obs.last
-    assert step.masked_email == "j***@example.com"
+    assert step.masked_email == "j•••e@example.com"
     assert (step.code_issued, step.code_id_set, step.email) == (True, True, EMAIL)
     assert obs.account.codes == (
         _code_row(T0, "new_device", UNTRUSTED, False, 0, T0 + 10 * MINUTE),
@@ -2177,9 +2273,11 @@ async def step_8_asking_for_a_code_moves_no_counter(w: World) -> None:
 
 @case(
     "verification_required",
-    check=lambda o: _expect(o.last.masked_email == "a***@example.co.ke"),
+    check=lambda o: _expect(o.last.masked_email == "a•••b@example.co.ke"),
 )
-async def step_8_the_masked_address_keeps_the_first_character_and_the_domain(w: World) -> None:
+async def step_8_the_masked_address_keeps_the_first_and_last_characters_and_the_domain(
+    w: World,
+) -> None:
     ref = await standard(w, email="a.b@example.co.ke", phone="0722000111")
     await w.sign_in(ref, device=UNTRUSTED)
 
@@ -2574,6 +2672,7 @@ def _check_issued_code(purpose: str) -> Callable[[Observation], None]:
         step = obs.last
         assert (step.code_issued, step.code_id_set, step.email) == (True, True, EMAIL)
         assert step.purpose == purpose
+        assert step.masked_email == ("j•••e@example.com" if purpose == "pin_reset" else None)
         assert obs.account.codes[-1] == _code_row(
             T0, purpose, UNTRUSTED, False, 0, T0 + 10 * MINUTE
         )
@@ -2593,7 +2692,7 @@ async def request_code_issues_a_pin_reset_code(w: World) -> None:
     await w.request_code(CodePurpose.PIN_RESET)
 
 
-@case("silent", "unknown_number")
+@case("silent", "unknown_number", check=lambda o: _expect(o.last.masked_email is None))
 async def request_code_for_an_unknown_number_is_silent(w: World) -> None:
     await standard(w)
     await w.request_code(CodePurpose.PIN_RESET, phone="0799999999")
@@ -2629,7 +2728,12 @@ async def request_code_for_the_new_device_purpose_is_silent(w: World) -> None:
     await w.request_code(CodePurpose.NEW_DEVICE)
 
 
-@case("silent", check=lambda o: _expect(len(o.account.codes) == 1))
+@case(
+    "silent",
+    check=lambda o: _expect(
+        len(o.account.codes) == 1 and o.last.masked_email == "j•••e@example.com"
+    ),
+)
 async def request_code_inside_the_cooldown_is_silent(w: World) -> None:
     ref = await standard(w)
     await w.store_code(ref, CodePurpose.PIN_RESET, OTHER, created_at=T0 - timedelta(seconds=30))
@@ -2672,7 +2776,7 @@ async def request_code_leaves_codes_of_other_purposes_alone(w: World) -> None:
     await w.request_code(CodePurpose.PIN_RESET)
 
 
-@case("silent", check=lambda o: _expect(len(o.account.codes) == 5))
+@case("silent", check=_check_capped(codes=5, wait=35 * MINUTE))
 async def request_code_past_the_hourly_cap_is_silent(w: World) -> None:
     ref = await standard(w)
     purposes = [CodePurpose.NEW_DEVICE, CodePurpose.PIN_RESET] * 2 + [CodePurpose.NEW_DEVICE]
@@ -2680,13 +2784,20 @@ async def request_code_past_the_hourly_cap_is_silent(w: World) -> None:
     await w.request_code(CodePurpose.PIN_RESET)
 
 
-@case("silent", check=lambda o: _expect(len(o.account.codes) == 10))
+@case("silent", check=_check_capped(codes=10, wait=17 * HOUR))
 async def request_code_past_the_daily_cap_is_silent(w: World) -> None:
     ref = await standard(w)
     recent = [CodePurpose.NEW_DEVICE, CodePurpose.PIN_RESET] * 2
     await codes_at(w, ref, recent, first=10 * MINUTE, step=10 * MINUTE)
     older = [CodePurpose.PIN_RESET, CodePurpose.NEW_DEVICE, CodePurpose.PIN_RESET] * 2
     await codes_at(w, ref, older, first=2 * HOUR, step=HOUR)
+    await w.request_code(CodePurpose.PIN_RESET)
+
+
+@case("silent", check=lambda o: _expect(o.last.retry_after_seconds is None))
+async def request_code_inside_the_cooldown_names_no_wait(w: World) -> None:
+    ref = await standard(w)
+    await w.store_code(ref, CodePurpose.PIN_RESET, UNTRUSTED, created_at=T0 - timedelta(seconds=30))
     await w.request_code(CodePurpose.PIN_RESET)
 
 
@@ -3066,7 +3177,11 @@ async def check_code_voids_a_first_setup_code_on_the_third_wrong_try_and_resends
     await w.check_code(CodePurpose.FIRST_SETUP, code_hash=WRONG_CODE_HASH)
 
 
-@case("code_resent", "wrong_code", check=_check_resent("new_device", issued=False))
+@case(
+    "code_resent",
+    "wrong_code",
+    check=_both(_check_resent("new_device", issued=False), _check_capped(5, 40 * MINUTE)),
+)
 async def check_code_resend_past_the_hourly_cap_is_silent(w: World) -> None:
     ref = await standard(w)
     await codes_at(w, ref, [CodePurpose.NEW_DEVICE] * 4, first=5 * MINUTE, step=5 * MINUTE)
@@ -3309,7 +3424,10 @@ async def resend_code_can_skip_the_cooldown(w: World) -> None:
     await w.resend_code(CodePurpose.NEW_DEVICE, skip_cooldown=True)
 
 
-@case("verification_required", check=_check_resend_not_issued(5))
+@case(
+    "verification_required",
+    check=_both(_check_resend_not_issued(5), _check_capped(5, 40 * MINUTE)),
+)
 async def resend_code_past_the_hourly_cap_issues_nothing(w: World) -> None:
     ref = await standard(w)
     await codes_at(w, ref, [CodePurpose.NEW_DEVICE] * 4, first=5 * MINUTE, step=5 * MINUTE)

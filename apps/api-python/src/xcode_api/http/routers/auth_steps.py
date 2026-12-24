@@ -31,7 +31,7 @@ from ...application.auth.request_code import RequestCodeCommand
 from ...application.auth.resend_code import ResendCodeCommand
 from ...application.auth.start_sign_in import StartSignInCommand
 from ...domain.errors import NotFound
-from ...domain.identity import AuthEnvelope, CodePurpose, EnvelopeStatus, Principal
+from ...domain.identity import AuthEnvelope, CodePurpose, DeviceKind, EnvelopeStatus, Principal
 from ...domain.policies import invalid_request_answer
 from ..dependencies import (
     auth_rate_limit,
@@ -63,6 +63,8 @@ STEP_STATUS = MappingProxyType(
         EnvelopeStatus.BLOCKED: 403,
         EnvelopeStatus.CODE_RESENT: 202,
         EnvelopeStatus.PIN_CHANGED: 200,
+        EnvelopeStatus.NOT_REGISTERED: 404,
+        EnvelopeStatus.PHONES_FULL: 409,
     }
 )
 
@@ -72,6 +74,8 @@ _DESCRIPTIONS = MappingProxyType(
         400: "invalid_request or invalid_pin",
         401: "authentication_failed",
         403: "blocked",
+        404: "not_registered",
+        409: "phones_full",
         423: "pin_locked",
         503: "service_unavailable",
     }
@@ -137,7 +141,7 @@ _LIMITED = [Depends(auth_rate_limit)]
 @router.post(
     "/auth/start",
     response_model=StepResponse,
-    responses=_documented(202, 400, 403, 423),
+    responses=_documented(202, 400, 403, 404, 423),
     dependencies=_LIMITED,
 )
 async def start(request: Request, body: StartRequest) -> Response:
@@ -177,7 +181,7 @@ async def pin(request: Request, body: PinRequest) -> Response:
 @router.post(
     "/auth/code",
     response_model=StepResponse,
-    responses=_documented(202, 400, 401),
+    responses=_documented(202, 400, 401, 409),
     dependencies=_LIMITED,
 )
 async def code(request: Request, body: CodeStepRequest) -> Response:
@@ -192,6 +196,7 @@ async def code(request: Request, body: CodeStepRequest) -> Response:
             CodePurpose(body.purpose),
             body.code,
             body.trust_device,
+            DeviceKind(body.device_kind),
         )
     )
     return step_response(envelope)
@@ -258,6 +263,7 @@ async def new_pin(request: Request, body: NewPinRequest) -> Response:
             body.device_id,
             CodePurpose(body.purpose),
             device_name=body.name,
+            device_kind=DeviceKind(body.device_kind),
             trust=body.trust_device,
             step=True,
         )

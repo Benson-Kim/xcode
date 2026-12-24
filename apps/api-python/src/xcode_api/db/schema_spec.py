@@ -11,6 +11,7 @@ from enum import Enum, StrEnum
 
 from ..domain.identity import (
     CodePurpose,
+    DeviceKind,
     InvitationDeliveryState,
     InvitationRevokeReason,
     SignInOperation,
@@ -330,6 +331,7 @@ CODE_TABLE_ENUMS: dict[str, type[CodedEnum]] = {
 CHECK_LIST_ENUMS: dict[str, type[Enum]] = {
     "identity.users.ck_users_status": UserStatus,
     "identity.verification_codes.ck_verification_codes_purpose": CodePurpose,
+    "identity.trusted_devices.ck_trusted_devices_kind": DeviceKind,
     "identity.sign_in_attempts.ck_sign_in_attempts_operation": SignInOperation,
     "identity.sign_in_attempts.ck_sign_in_attempts_outcome": SignInOutcome,
     "identity.sign_in_attempts.ck_sign_in_attempts_refusal": SignInRefusal,
