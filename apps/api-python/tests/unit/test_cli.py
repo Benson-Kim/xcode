@@ -9,7 +9,14 @@ import pytest
 
 from xcode_api.cli.main import COMMANDS, build_parser, main
 
-USER_COMMANDS = ("provision-user", "remove-user", "clear-pause", "revoke-sessions", "account-state")
+USER_COMMANDS = (
+    "provision-user",
+    "remove-user",
+    "clear-pause",
+    "revoke-sessions",
+    "account-state",
+    "reset-sign-ins",
+)
 OPERABILITY = Path(__file__).resolve().parents[2] / "docs" / "08-operability.md"
 SECRETS = {
     "XCODE_AUTH_SIGNING_KEY": "help-must-not-show-this-signing-key-0123456789",
@@ -134,7 +141,7 @@ def test_provision_user_parses_its_options() -> None:
     [
         ["provision-user", "--email", "owner@example.com"],
         ["provision-user", "--phone", "0712345678"],
-        *[[name] for name in USER_COMMANDS],
+        *[[name] for name in USER_COMMANDS if name != "reset-sign-ins"],
     ],
 )
 def test_user_commands_require_their_arguments(argv: list[str]) -> None:
@@ -151,6 +158,8 @@ def test_user_commands_exit_2_without_the_operator_url(
     argv = [name, "--email", "owner@example.com"]
     if name == "provision-user":
         argv += ["--phone", "0712345678"]
+    if name == "reset-sign-ins":
+        argv = [name, "--confirm"]
     code = main(argv)
     out = capsys.readouterr().out
     assert code == 2

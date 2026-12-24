@@ -80,7 +80,7 @@ def _context(clock: ManualClock) -> TenantContext:
 
 
 async def test_after_a_change_each_claimed_notice_is_queued_as_one_mail() -> None:
-    old = _pending(SignInNoticeKind.OLD, "jane@example.com", "j***@example.org")
+    old = _pending(SignInNoticeKind.OLD, "jane@example.com", "j•••e@example.org")
     new = _pending(SignInNoticeKind.NEW, "janet@example.org")
     tenancy = _Tenancy([old, new])
     service, notifier, clock = _service(tenancy)
@@ -96,7 +96,7 @@ async def test_after_a_change_each_claimed_notice_is_queued_as_one_mail() -> Non
             first_name="Jane",
             actor_name="Olive Owner",
             organization_name="Metro Trans",
-            new_address_hint="j***@example.org",
+            new_address_hint="j•••e@example.org",
         ),
         SignInNotice(
             to="janet@example.org",

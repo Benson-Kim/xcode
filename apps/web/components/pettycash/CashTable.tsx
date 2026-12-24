@@ -25,10 +25,11 @@ const sumNet = (entries: PettyCashEntry[]) =>
 
 // Cash issued to managers, taken back from them, and credit notes, as money in and money out. Neither is reviewed or
 // edited; a person who may delete cash entries has an Actions column, with Delete on the rows the server lets them
-// delete. The footer nets every entry out when they are all on this page.
+// delete. The footer nets every matching entry, on every page.
 export function CashTable({
   entries,
   total,
+  amount,
   days,
   searching,
   loading,
@@ -38,6 +39,8 @@ export function CashTable({
 }: {
   entries: PettyCashEntry[];
   total: number;
+  // What every matching entry nets to, from the server.
+  amount?: number;
   days: boolean;
   searching: boolean;
   loading: boolean;
@@ -61,7 +64,10 @@ export function CashTable({
         <tr>
           <td colSpan={3}>Net cash received</td>
           <td className="r" colSpan={2}>
-            {entries.length === total && formats.formatNumber(sumNet(entries))}
+            {amount !== undefined
+              ? formats.formatNumber(amount)
+              : entries.length === total &&
+                formats.formatNumber(sumNet(entries))}
           </td>
           {canDelete && <td />}
         </tr>

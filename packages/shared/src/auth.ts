@@ -38,6 +38,10 @@ export const AUTH_STATUSES = [
   "blocked",
   "code_resent",
   "pin_changed",
+  // The number step only: nobody holds this number.
+  "not_registered",
+  // The code step only: the person already has as many phones registered as they may.
+  "phones_full",
   // A refresh token replayed within 30 seconds of its rotation on the same device: another request already
   // renewed the session. Nothing is revoked.
   "refresh_superseded",
@@ -215,17 +219,21 @@ export class AuthError extends Error {
           ? "Too many wrong PINs. Reset your PIN to sign in."
           : response.status === "blocked"
             ? "This number is blocked. Speak to the office."
-            : response.status === "invalid_pin" && response.pinProblem
-              ? pinProblemText(response.pinProblem)
-              : response.status === "invalid_pin"
-                ? pinHelp(response.minimumPinLength ?? undefined)
-                : response.status === "unexpected_response"
-                  ? "The service answered in a way this app does not understand. Try again shortly."
-                  : httpStatus === 429
-                    ? "Too many requests. Please wait a minute."
-                    : httpStatus >= 500
-                      ? "The service is not available right now. Try again shortly."
-                      : "Authentication could not be completed. Check your details and try again.",
+            : response.status === "not_registered"
+              ? "This number is not registered. Ask the office."
+              : response.status === "phones_full"
+                ? "You already have 3 phones registered. Ask the office to remove one, then enter the code again."
+                : response.status === "invalid_pin" && response.pinProblem
+                  ? pinProblemText(response.pinProblem)
+                  : response.status === "invalid_pin"
+                    ? pinHelp(response.minimumPinLength ?? undefined)
+                    : response.status === "unexpected_response"
+                      ? "The service answered in a way this app does not understand. Try again shortly."
+                      : httpStatus === 429
+                        ? "Too many requests. Please wait a minute."
+                        : httpStatus >= 500
+                          ? "The service is not available right now. Try again shortly."
+                          : "Authentication could not be completed. Check your details and try again.",
     );
   }
 }

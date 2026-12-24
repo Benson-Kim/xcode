@@ -1,5 +1,5 @@
 -- api.auth_verify_device(p_request_id text, p_phone text, p_device_id text, p_code_hash text, p_replacement_code_hash text, p_refresh_token_hash text, p_trust_days integer, p_now timestamptz) RETURNS jsonb
--- Purpose: the released A03: check the new-device code (the third wrong try voids it and issues a replacement, mailed after the reply; the answer stays the uniform refusal), then clear both lock scopes, trust the device by its id (a row without a token), log "Device trusted" and sign in (docs/07-auth.md 12.13).
+-- Purpose: the released A03: check the new-device code (the third wrong try voids it and issues a replacement, mailed after the reply; the answer stays the uniform refusal), then refuse (uniformly) a phone the person has no place left for, else clear both lock scopes, trust the device by its id (a row without a token), log "Phone registered" and sign in (docs/07-auth.md 12.13).
 -- Callers: IdentityRoutines.verify_device; the verify-device use case (A03).
 -- Reads: identity.users, identity.verification_codes, and what identity.policy_for reads. Writes: identity.verification_codes, identity.users (counters, last sign-in, version), identity.trusted_devices, identity.refresh_tokens, identity.sign_in_attempts, and the change log through identity.log_sign_in.
 -- Raises: none.
@@ -74,13 +74,20 @@ BEGIN
     RETURN identity.outcome('refused', '{"refusal": "inactive"}');
   END IF;
 
+  IF identity.phones_full(v_user.id, p_device_id, p_now) THEN
+    PERFORM identity.record_attempt('verify_device', 'refused', 'phones_full', v_user.id, v_digest, p_device_id, p_now);
+    RETURN identity.outcome('refused', '{"refusal": "phones_full"}');
+  END IF;
+
   v_before := tenancy.sign_in_snapshot(v_user.id, p_now);
   UPDATE identity.verification_codes SET consumed = true WHERE id = v_check.code_id;
   UPDATE identity.users SET failed_attempts = 0, untrusted_failed_attempts = 0 WHERE id = v_user.id;
-  PERFORM identity.trust_device(v_user.id, p_device_id, NULL, NULL, true, p_trust_days, p_now);
+  PERFORM identity.trust_device(v_user.id, p_device_id, NULL, 'phone', NULL, true, p_trust_days, p_now);
   v_result := identity.issue_session(v_user.id, p_device_id, p_refresh_token_hash, v_policy, true, p_now);
   PERFORM identity.touch_version(v_user.id);
-  PERFORM identity.log_sign_in(v_user.id, v_user.id, ARRAY['Device trusted'], v_before, p_now);
+  PERFORM identity.log_sign_in(
+    v_user.id, v_user.id, identity.registered_words('phone', NULL, true), v_before, p_now
+  );
   PERFORM identity.record_attempt('verify_device', 'authenticated', NULL, v_user.id, v_digest, p_device_id, p_now);
   RETURN v_result;
 END;

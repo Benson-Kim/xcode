@@ -21,7 +21,7 @@ from typing import Any
 from uuid import UUID
 
 from .errors import RuleViolation
-from .identity import SignInStatus
+from .identity import DeviceKind, SignInStatus
 from .invitations import InvitationHashes
 
 
@@ -488,6 +488,7 @@ class ModuleAccess:
 class PersonDevice:
     id: UUID
     name: str | None
+    kind: DeviceKind
     trusted_at: datetime
     last_used_at: datetime
 

@@ -111,7 +111,7 @@ def test_a_refresh_racing_its_own_rotation_gets_its_own_answer() -> None:
 _EXPECTED = {
     AuthOutcomeKind.AUTHENTICATED: AuthEnvelope(EnvelopeStatus.AUTHENTICATED),
     AuthOutcomeKind.VERIFICATION_REQUIRED: AuthEnvelope(
-        EnvelopeStatus.VERIFICATION_REQUIRED, masked_email="j***@example.com"
+        EnvelopeStatus.VERIFICATION_REQUIRED, masked_email="j•••e@example.com"
     ),
     AuthOutcomeKind.CHECK_EMAIL: AuthEnvelope(EnvelopeStatus.CHECK_EMAIL),
     AuthOutcomeKind.SILENT: AuthEnvelope(EnvelopeStatus.CHECK_EMAIL),
@@ -128,6 +128,7 @@ _EXPECTED = {
     AuthOutcomeKind.BLOCKED: AuthEnvelope(EnvelopeStatus.AUTHENTICATION_FAILED),
     AuthOutcomeKind.CODE_RESENT: AuthEnvelope(EnvelopeStatus.AUTHENTICATION_FAILED),
     AuthOutcomeKind.PIN_CHANGED: AuthEnvelope(EnvelopeStatus.AUTHENTICATION_FAILED),
+    AuthOutcomeKind.NOT_REGISTERED: AuthEnvelope(EnvelopeStatus.AUTHENTICATION_FAILED),
 }
 
 
@@ -135,7 +136,7 @@ def _outcome(kind: AuthOutcomeKind) -> AuthOutcome:
     return AuthOutcome(
         kind,
         retry_after_seconds=900,
-        masked_email="j***@example.com",
+        masked_email="j•••e@example.com",
         minimum_pin_length=6,
         email="jane.doe@example.com",
         code_issued=True,
@@ -175,17 +176,20 @@ _STEP = {
     AuthOutcomeKind.AUTHENTICATED: AuthEnvelope(EnvelopeStatus.AUTHENTICATED),
     AuthOutcomeKind.VERIFICATION_REQUIRED: AuthEnvelope(
         EnvelopeStatus.VERIFICATION_REQUIRED,
-        masked_email="j***@example.com",
+        retry_after_seconds=900,
+        masked_email="j•••e@example.com",
         purpose=CodePurpose.PIN_RESET,
     ),
     AuthOutcomeKind.CHECK_EMAIL: AuthEnvelope(
         EnvelopeStatus.VERIFICATION_REQUIRED,
-        masked_email="j***@example.com",
+        retry_after_seconds=900,
+        masked_email="j•••e@example.com",
         purpose=CodePurpose.PIN_RESET,
     ),
     AuthOutcomeKind.SILENT: AuthEnvelope(
         EnvelopeStatus.VERIFICATION_REQUIRED,
-        masked_email="j***@example.com",
+        retry_after_seconds=900,
+        masked_email="j•••e@example.com",
         purpose=CodePurpose.PIN_RESET,
     ),
     AuthOutcomeKind.CODE_VERIFIED: AuthEnvelope(EnvelopeStatus.CODE_VERIFIED),
@@ -195,18 +199,40 @@ _STEP = {
     AuthOutcomeKind.REFUSED: AuthEnvelope(EnvelopeStatus.AUTHENTICATION_FAILED, tries_left=2),
     AuthOutcomeKind.DEVICE_REVOKED: AuthEnvelope(EnvelopeStatus.DEVICE_REVOKED),
     AuthOutcomeKind.PIN_REQUIRED: AuthEnvelope(EnvelopeStatus.PIN_REQUIRED),
-    AuthOutcomeKind.PIN_LOCKED: AuthEnvelope(EnvelopeStatus.PIN_LOCKED),
+    AuthOutcomeKind.PIN_LOCKED: AuthEnvelope(
+        EnvelopeStatus.PIN_LOCKED, masked_email="j•••e@example.com"
+    ),
     AuthOutcomeKind.BLOCKED: AuthEnvelope(EnvelopeStatus.BLOCKED),
     AuthOutcomeKind.CODE_RESENT: AuthEnvelope(
-        EnvelopeStatus.CODE_RESENT, purpose=CodePurpose.PIN_RESET
+        EnvelopeStatus.CODE_RESENT, purpose=CodePurpose.PIN_RESET, retry_after_seconds=900
     ),
     AuthOutcomeKind.PIN_CHANGED: AuthEnvelope(EnvelopeStatus.PIN_CHANGED),
+    AuthOutcomeKind.NOT_REGISTERED: AuthEnvelope(EnvelopeStatus.NOT_REGISTERED),
 }
 
 
 @pytest.mark.parametrize("kind", list(_STEP))
 def test_every_step_outcome_maps_to_its_step_envelope(kind: AuthOutcomeKind) -> None:
     assert step_envelope_for(_outcome(kind)) == _STEP[kind]
+
+
+def test_a_fourth_phone_is_named_on_the_steps_and_uniform_on_the_released_routes() -> None:
+    outcome = AuthOutcome(AuthOutcomeKind.REFUSED, refusal=SignInRefusal.PHONES_FULL)
+    assert step_envelope_for(outcome) == AuthEnvelope(EnvelopeStatus.PHONES_FULL)
+    assert envelope_for(outcome) is refusal_answer()
+
+
+def test_a_capped_code_names_the_wait_on_the_steps_only() -> None:
+    for kind in (
+        AuthOutcomeKind.SILENT,
+        AuthOutcomeKind.VERIFICATION_REQUIRED,
+        AuthOutcomeKind.CODE_RESENT,
+    ):
+        outcome = AuthOutcome(kind, retry_after_seconds=1500)
+        assert step_envelope_for(outcome).retry_after_seconds == 1500
+    for kind in (AuthOutcomeKind.SILENT, AuthOutcomeKind.VERIFICATION_REQUIRED):
+        outcome = AuthOutcome(kind, retry_after_seconds=1500)
+        assert envelope_for(outcome).retry_after_seconds is None
 
 
 def test_the_step_envelope_can_leave_the_masked_address_out() -> None:

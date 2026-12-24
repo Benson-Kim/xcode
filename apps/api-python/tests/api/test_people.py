@@ -384,7 +384,7 @@ async def test_a_new_sign_in_email_is_told_to_the_old_and_the_new_address(
         ("old", "jane.njeri@example.com"),
     ]
     (old,) = [m for m in api.mail.sent if m.tags.get("kind") == "old"]
-    assert "It is now j***@example.com." in old.text
+    assert "It is now j•••i@example.com." in old.text
 
 
 async def test_a_new_mobile_number_is_told_to_the_current_address(
@@ -615,18 +615,16 @@ async def _history(api: AuthApi, member: Member, section: str) -> list[dict[str,
     return items
 
 
-async def test_remove_all_is_logged_as_trusted_device_removed(api: AuthApi, owner: Member) -> None:
+async def test_remove_all_is_logged_as_phone_removed(api: AuthApi, owner: Member) -> None:
     clerk = await join(api, email="clerk@example.com", phone="0722000999", role="Revenue clerk")
     ok(await api.client.post(f"/setup/people/{clerk.user_id}/sign-out", headers=owner.headers))
     entry = (await _history(api, owner, "signIn"))[0]
-    assert entry["reason"] == "Trusted device removed, Jane Doe"
+    assert entry["reason"] == "Phone removed, Jane Doe"
     assert entry["entityId"] == str(clerk.user_id)
     again = await api.client.post(f"/setup/people/{clerk.user_id}/sign-out", headers=owner.headers)
     assert ok(again) == {"id": str(clerk.user_id)}
     removals = [
-        e
-        for e in await _history(api, owner, "signIn")
-        if e["reason"] == "Trusted device removed, Jane Doe"
+        e for e in await _history(api, owner, "signIn") if e["reason"] == "Phone removed, Jane Doe"
     ]
     assert len(removals) == 1
 
@@ -664,7 +662,7 @@ async def test_removing_one_device_ends_only_that_device(api: AuthApi, owner: Me
         "signIn"
     ]
     assert len(pane["devices"]) == 1
-    assert list(pane["devices"][0]) == ["id", "name", "trustedAt", "lastUsedAt"]
+    assert list(pane["devices"][0]) == ["id", "name", "kind", "trustedAt", "lastUsedAt"]
     device = pane["devices"][0]["id"]
     path = f"/setup/people/{clerk.user_id}/trusted-devices/{device}/remove"
     response, count = await statements(api.client.post(path, headers=owner.headers))

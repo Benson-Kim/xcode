@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 
+import { plural } from "@xcode/shared/format";
+
 import { streamError, useStreamedList } from "../../lib/data";
 import {
   catalogApi,
@@ -9,11 +11,7 @@ import {
   EXPENSE_MAIN_CATEGORIES_PATH,
 } from "../../lib/endpoints/catalog";
 import { useFormats } from "../../lib/formats";
-import type {
-  ExpenseCategory,
-  ExpenseItem,
-  ExpenseMainCategory,
-} from "../../lib/types";
+import type { ExpenseCategory, ExpenseMainCategory } from "../../lib/types";
 import {
   Banner,
   Button,
@@ -26,10 +24,14 @@ import {
   useToast,
 } from "../ui";
 import { CatalogDialog, type CatalogKind } from "./CatalogDialog";
+import {
+  CatalogFilterBar,
+  type CatalogTab as Tab,
+  type ItemRow,
+  useCatalogFilters,
+} from "./catalogFilters";
 import { useDeleteRecord } from "./DeleteRecordDialog";
 import { useCatalogEditor, useCatalogRights } from "./useCatalogEditor";
-
-type Tab = "mains" | "cats" | "items";
 
 const NEW_LABELS: Record<Tab, string> = {
   mains: "New main category",
@@ -79,6 +81,28 @@ const tableState = (list: ListState) => ({
   failed: Boolean(list.error),
 });
 
+// The foot of a list: every row, or how many of them the filters leave.
+const countFoot = (
+  list: ListState,
+  shown: number,
+  total: number,
+  one: string,
+  many: string,
+  columns: number,
+) => ({
+  isEmpty: !shown,
+  footerWhenEmpty: total > 0,
+  footer: !list.pendingRows && !list.error && (
+    <tr>
+      <td colSpan={columns}>
+        {shown === total
+          ? plural(total, one, many)
+          : `${shown} of ${plural(total, one, many)}`}
+      </td>
+    </tr>
+  ),
+});
+
 const actionColumn = (actions: RowActions) =>
   actions.canEdit || actions.canStop
     ? [{ label: "Actions", numeric: true }]
@@ -120,6 +144,7 @@ export function ExpenseCategoriesPage({
     category.mainCategoryName ??
     mains.items.find((main) => main.id === category.mainCategoryId)?.name ??
     null;
+  const filters = useCatalogFilters(mainName);
   const reload = () => {
     categories.reload();
     mains.reload();
@@ -199,22 +224,35 @@ export function ExpenseCategoriesPage({
         value={tab}
         onChange={setTab}
       >
+        <CatalogFilterBar
+          tab={tab}
+          mains={mains.items}
+          categories={sortedCategories}
+          catalog={filters}
+        />
         {tab === "items" ? (
           <ItemsTable
-            rows={rows}
+            rows={filters.items(rows)}
+            total={rows.length}
             mainName={mainName}
             list={categories}
             actions={actions}
           />
         ) : tab === "cats" ? (
           <CategoriesTable
-            categories={sortedCategories}
+            categories={filters.categories(sortedCategories)}
+            total={sortedCategories.length}
             mainName={mainName}
             list={categories}
             actions={actions}
           />
         ) : (
-          <MainsTable mains={mains.items} list={mains} actions={actions} />
+          <MainsTable
+            mains={filters.mains(mains.items, categories.items)}
+            total={mains.items.length}
+            list={mains}
+            actions={actions}
+          />
         )}
       </Tabs>
       {editor.form && (
@@ -237,15 +275,18 @@ export function ExpenseCategoriesPage({
 
 function ItemsTable({
   rows,
+  total,
   mainName,
   list,
   actions,
 }: {
-  rows: { item: ExpenseItem; category: ExpenseCategory }[];
+  rows: ItemRow[];
+  total: number;
   mainName: (category: ExpenseCategory) => string | null;
   list: ListState;
   actions: RowActions;
 }) {
+  const columns = actionColumn(actions).length;
   return (
     <DataTable
       columns={[
@@ -257,8 +298,8 @@ function ItemsTable({
       ]}
       {...tableState(list)}
       loadingLabel="Loading expense items"
-      isEmpty={!rows.length}
-      emptyMessage="No items here yet."
+      {...countFoot(list, rows.length, total, "item", "items", 4 + columns)}
+      emptyMessage={total ? "Nothing matches." : "No items here yet."}
     >
       {rows.map(({ item, category }) => (
         <Tr key={item.id}>
@@ -286,15 +327,18 @@ function ItemsTable({
 
 function CategoriesTable({
   categories,
+  total,
   mainName,
   list,
   actions,
 }: {
   categories: ExpenseCategory[];
+  total: number;
   mainName: (category: ExpenseCategory) => string | null;
   list: ListState;
   actions: RowActions;
 }) {
+  const columns = actionColumn(actions).length;
   return (
     <DataTable
       columns={[
@@ -306,8 +350,15 @@ function CategoriesTable({
       ]}
       {...tableState(list)}
       loadingLabel="Loading expense categories"
-      isEmpty={!categories.length}
-      emptyMessage="No categories yet."
+      {...countFoot(
+        list,
+        categories.length,
+        total,
+        "category",
+        "categories",
+        4 + columns,
+      )}
+      emptyMessage={total ? "Nothing matches." : "No categories yet."}
     >
       {categories.map((category) => (
         <Tr key={category.id}>
@@ -337,13 +388,16 @@ function CategoriesTable({
 
 function MainsTable({
   mains,
+  total,
   list,
   actions,
 }: {
   mains: ExpenseMainCategory[];
+  total: number;
   list: ListState;
   actions: RowActions;
 }) {
+  const columns = actionColumn(actions).length;
   return (
     <DataTable
       columns={[
@@ -354,8 +408,15 @@ function MainsTable({
       ]}
       {...tableState(list)}
       loadingLabel="Loading main categories"
-      isEmpty={!mains.length}
-      emptyMessage="No main categories yet."
+      {...countFoot(
+        list,
+        mains.length,
+        total,
+        "main category",
+        "main categories",
+        3 + columns,
+      )}
+      emptyMessage={total ? "Nothing matches." : "No main categories yet."}
     >
       {mains.map((main) => (
         <Tr key={main.id}>

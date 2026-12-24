@@ -4,8 +4,9 @@
   --color-deep: var(--color-brand);
   --color-deep-2: #06364a;
   --color-deep-3: #0a5560;
-  --color-card-a: #11a397;
-  --color-card-b: #1273b8;
+  --color-action: var(--color-blue);
+  --color-action-dark: var(--color-blue-dark);
+  --color-zone-label: #9ff2e4;
   --color-ink: var(--color-navy);
   --color-ink-2: #1e3a47;
   --color-slate: var(--color-grey);
@@ -74,6 +75,8 @@
 }
 
 :root[data-theme="dark"] {
+  --color-action: #0f766e;
+  --color-action-dark: #0b5a54;
   --color-cream: #0b1a22;
   --color-surface: #12242e;
   --color-navy: #e6f0f2;

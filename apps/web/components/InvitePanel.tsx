@@ -14,6 +14,8 @@ import { authApi } from "../lib/api";
 import { SecurityCheckError } from "../lib/checkedFetch";
 import { AuthFrame } from "./auth/AuthFrame";
 import { NewPinFields, newPinProblem } from "./auth/NewPinFields";
+import { SignInError } from "./auth/parts";
+import { PhoneField } from "./auth/PhoneField";
 
 export type StoreLinks = { appStore?: string; playStore?: string };
 
@@ -157,11 +159,7 @@ export function InvitePanel({
     else if (step === "newpin") savePin();
   }
 
-  const feedback = message && (
-    <div className="ferr" role="alert">
-      {message}
-    </div>
-  );
+  const feedback = message && <SignInError>{message}</SignInError>;
   return (
     <AuthFrame>
       <form onSubmit={submit} className="box" aria-labelledby="auth-title">
@@ -172,19 +170,12 @@ export function InvitePanel({
             <div className="sito">
               Confirm the mobile number you were invited with.
             </div>
-            <div className="f">
-              <label htmlFor="inPhone">Mobile number</label>
-              <input
-                className="inp num"
-                id="inPhone"
-                name="phoneNumber"
-                inputMode="tel"
-                autoComplete="tel"
-                autoFocus
-                value={phone}
-                onChange={(event) => setPhone(event.target.value)}
-              />
-            </div>
+            <PhoneField
+              id="inPhone"
+              label="Mobile number"
+              value={phone}
+              onChange={setPhone}
+            />
             {feedback}
             {linkEnded ? (
               <GoToSignIn />
@@ -210,7 +201,7 @@ export function InvitePanel({
                 checked={trust}
                 onChange={(event) => setTrust(event.target.checked)}
               />
-              Trust this device
+              Remember this computer
             </label>
             {feedback}
             <button type="submit" className="btn ok" disabled={busy}>
@@ -238,10 +229,10 @@ function MissingLink() {
   return (
     <>
       <h1 id="auth-title">Set up XCODE</h1>
-      <div className="ferr" role="alert">
+      <SignInError>
         This link is incomplete. Open it again from your invitation email, or
         sign in with the code in that email.
-      </div>
+      </SignInError>
       <GoToSignIn />
     </>
   );

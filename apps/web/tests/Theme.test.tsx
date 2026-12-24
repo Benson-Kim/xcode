@@ -251,3 +251,23 @@ it("keeps the theme when signed out, because it is the person's own display choi
   expect(token("--color-blue")).toBe("");
   expect(token("--color-brand")).toBe("");
 });
+
+it("shows the web's own brand to an organization that never chose colours", () => {
+  deviceSays(false);
+  const stock = appearance("light");
+  stock.branding = {
+    ...stock.branding,
+    primary: "#1D5FD6",
+    secondary: "#14213D",
+    accent: "#1E6B3A",
+  };
+  applyAppearance(stock);
+  for (const name of BRAND_TOKEN_NAMES)
+    expect(token(`--color-${kebab(name)}`)).toBe("");
+
+  // One colour of its own is enough to paint the set.
+  stock.branding.primary = "#0B5CAD";
+  applyAppearance(stock);
+  expect(token("--color-blue")).toBe("#0B5CAD");
+  expect(token("--color-brand")).toBe("#14213D");
+});

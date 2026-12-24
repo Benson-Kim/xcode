@@ -10,7 +10,7 @@ from __future__ import annotations
 
 from dataclasses import dataclass, field, replace
 
-from ...domain.identity import AuthEnvelope, CodeEntry, CodePurpose
+from ...domain.identity import AuthEnvelope, CodeEntry, CodePurpose, DeviceKind
 from ...domain.policies import step_envelope_for
 from ..ports import Clock, CodeHasher, DeviceTokens, SecretSource, TokenIssuer
 from ..repositories import IdentityRepository
@@ -26,6 +26,7 @@ class EnterCodeCommand:
     purpose: CodePurpose
     code: str = field(repr=False)
     trust: bool
+    device_kind: DeviceKind = DeviceKind.PHONE
 
 
 class EnterCode:
@@ -68,6 +69,7 @@ class EnterCode:
                 code_hash=self._digests.digest(command.code),
                 replacement_code_hash=self._digests.digest(replacement),
                 device_name=command.device_name,
+                device_kind=command.device_kind,
                 trust=command.trust,
                 device_token_hash=None
                 if device_token is None

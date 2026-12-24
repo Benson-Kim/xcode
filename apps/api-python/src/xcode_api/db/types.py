@@ -36,6 +36,7 @@ from ..domain.identity import (
     RevokedSessions,
     SessionContext,
     SignInRefusal,
+    SignInsReset,
     SignInStatus,
     TrustedDeviceView,
     UserStatus,
@@ -194,6 +195,11 @@ def revoked_sessions(document: Mapping[str, Any]) -> RevokedSessions:
         devices=int(document["devices"]),
         tokens=int(document["tokens"]),
     )
+
+
+def sign_ins_reset(document: Mapping[str, Any]) -> SignInsReset:
+    _require(document, ("reset", "kept"), "api.ops_reset_sign_ins")
+    return SignInsReset(reset=int(document["reset"]), kept=int(document["kept"]))
 
 
 def account_summary(document: Mapping[str, Any]) -> AccountSummary:

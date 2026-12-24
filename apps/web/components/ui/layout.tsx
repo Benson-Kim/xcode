@@ -171,13 +171,16 @@ export function BandTerm({
   label,
   value,
   op,
+  moneyIn = false,
 }: {
   label: ReactNode;
   value: ReactNode;
   op?: ReactNode;
+  // Money coming in, in bright teal.
+  moneyIn?: boolean;
 }) {
   const term = (
-    <div className="t">
+    <div className={cn("t", moneyIn && "in")}>
       <span>{label}</span>
       <strong>{value}</strong>
     </div>

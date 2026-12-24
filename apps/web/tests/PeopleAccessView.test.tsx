@@ -485,12 +485,14 @@ it("shows a person's sign in, and acts at once on reset, a device, and Remove al
           {
             id: "dev-1",
             name: "Edge on Windows",
+            kind: "web",
             trustedAt: "2026-09-08T10:00:00Z",
             lastUsedAt: "2026-10-09T08:40:00Z",
           },
           {
             id: "dev-2",
-            name: "XCODE app on Tecno Spark 20",
+            name: "Samsung A15",
+            kind: "phone",
             trustedAt: "2026-09-09T10:00:00Z",
             lastUsedAt: "2026-10-09T06:31:00Z",
           },
@@ -505,15 +507,21 @@ it("shows a person's sign in, and acts at once on reset, a device, and Remove al
   pane("Sign in");
   expect(await screen.findByText("grace@example.com")).toBeInTheDocument();
   expect(screen.getByText("Edge on Windows")).toBeInTheDocument();
-  fireEvent.click(
-    screen.getByRole("button", { name: "Remove XCODE app on Tecno Spark 20" }),
+  fireEvent.click(screen.getByRole("button", { name: "Remove Samsung A15" }));
+  const ask = screen.getByRole("dialog", { name: /Remove phone/ });
+  expect(ask).toHaveTextContent(
+    "Remove Samsung A15? It will need a code to sign in again.",
   );
+  expect(
+    lastPost("setup/people/person-2/trusted-devices/dev-2/remove"),
+  ).toBeFalsy();
+  fireEvent.click(within(ask).getByRole("button", { name: "Remove" }));
   await waitFor(() =>
     expect(
       lastPost("setup/people/person-2/trusted-devices/dev-2/remove"),
     ).toBeTruthy(),
   );
-  fireEvent.click(screen.getByRole("button", { name: "Remove all" }));
+  fireEvent.click(screen.getByRole("button", { name: /^Remove all/ }));
   await waitFor(() =>
     expect(lastPost("setup/people/person-2/sign-out")).toBeTruthy(),
   );
@@ -632,6 +640,55 @@ it("offers no first invitation to someone loaded without one", async () => {
   ).not.toBeInTheDocument();
 });
 
+it("lets whoever may edit a person remove a phone, and marks an idle one", async () => {
+  fake.on(PEOPLE, [200, peoplePage([grace()])]);
+  fake.on("setup/people/person-2", [
+    200,
+    {
+      ...grace(),
+      signIn: {
+        status: "active",
+        lock: null,
+        lastSignedInAt: null,
+        email: "grace@example.com",
+        devices: [
+          {
+            id: "dev-1",
+            name: "Edge on Windows",
+            kind: "web",
+            trustedAt: "2020-01-08T10:00:00Z",
+            lastUsedAt: "2020-01-09T10:00:00Z",
+          },
+          {
+            id: "dev-2",
+            name: "Samsung A15",
+            kind: "phone",
+            trustedAt: "2020-01-08T10:00:00Z",
+            lastUsedAt: "2020-01-09T10:00:00Z",
+          },
+        ],
+      },
+    },
+  ]);
+  open(["people.view", "people.edit"]);
+  fireEvent.click(
+    await screen.findByRole("button", { name: "Edit Grace Achieng" }),
+  );
+  pane("Sign in");
+  expect(
+    await screen.findByRole("button", { name: "Remove Samsung A15" }),
+  ).toBeInTheDocument();
+  expect(
+    screen.queryByRole("button", { name: "Remove Edge on Windows" }),
+  ).not.toBeInTheDocument();
+  expect(screen.getAllByText(/^Not used since/)).toHaveLength(1);
+  expect(
+    within(
+      screen.getByText("Phones").closest<HTMLElement>(".pblock")!,
+    ).getByText("1 of 3"),
+  ).toBeInTheDocument();
+});
+
 it("offers no sign-in actions without the right", async () => {
   fake.on(PEOPLE, [200, peoplePage([grace()])]);
   fake.on("setup/people/person-2", [
@@ -647,6 +704,7 @@ it("offers no sign-in actions without the right", async () => {
           {
             id: "dev-1",
             name: "Edge on Windows",
+            kind: "web",
             trustedAt: "2026-09-08T10:00:00Z",
             lastUsedAt: null,
           },

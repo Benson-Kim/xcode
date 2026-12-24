@@ -161,7 +161,7 @@ async def test_an_invited_number_starts_with_the_invitation_flag_and_no_mailed_c
     data = json.loads(response.content)
     assert data["status"] == "verification_required"
     assert (data["purpose"], data["invitation"]) == ("first_setup", True)
-    assert data["maskedEmail"] == "j***@example.com"
+    assert data["maskedEmail"] == "j•••i@example.com"
     assert data["developmentCode"] is None
     await invite(api, owner, firstName="Paul", email=OTHER_EMAIL, phoneNumber=OTHER_PHONE)
     assert [mail.to for mail in api.mail.sent[before:]] == [OTHER_EMAIL]

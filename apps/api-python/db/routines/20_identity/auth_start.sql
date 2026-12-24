@@ -1,5 +1,5 @@
 -- api.auth_start(p_request_id text, p_phone text, p_device_id text, p_device_token_hash text, p_code_hash text, p_skip_cooldown boolean, p_now timestamptz) RETURNS jsonb
--- Purpose: N01, the number step (docs/07-auth.md 12.2), first match wins: an unknown number answers as a simulated account with a PIN (pin_locked past five recorded tries, else pin_required); a blocked person blocked; no PIN or a forced reset a first_setup or pin_reset code for this device (silent past the caps) and verification_required, except that a person without a PIN who has a usable invitation (identity.usable_invitation) is sent no code: verification_required, first_setup, code_issued false and invitation true (an expired or voided invitation falls through to the mailed code); locked for this device pin_locked; else pin_required. Nothing is counted.
+-- Purpose: N01, the number step (docs/07-auth.md 12.2), first match wins: an unknown number not_registered, nothing sent (the owner's rule of 23 December 2026); a blocked person blocked; no PIN or a forced reset a first_setup or pin_reset code for this device (silent past the caps) and verification_required, except that a person without a PIN who has a usable invitation (identity.usable_invitation) is sent no code: verification_required, first_setup, code_issued false and invitation true (an expired or voided invitation falls through to the mailed code); locked for this device pin_locked; else pin_required. Nothing is counted.
 -- Callers: IdentityRoutines.start; the number-step use case (N01).
 -- Reads: identity.users, identity.trusted_devices, identity.verification_codes, identity.sign_in_attempts, and what identity.policy_for and identity.usable_invitation read. Writes: identity.verification_codes, identity.sign_in_attempts.
 -- Raises: none.
@@ -32,12 +32,8 @@ BEGIN
   v_user := identity.lock_account(p_phone, p_device_id);
 
   IF v_user.id IS NULL THEN
-    IF identity.unknown_pin_tries(v_digest) >= identity.pin_tries() THEN
-      PERFORM identity.record_attempt('start', 'pin_locked', 'unknown_number', NULL, v_digest, p_device_id, p_now);
-      RETURN identity.outcome('pin_locked', '{"refusal": "unknown_number"}');
-    END IF;
-    PERFORM identity.record_attempt('start', 'pin_required', 'unknown_number', NULL, v_digest, p_device_id, p_now);
-    RETURN identity.outcome('pin_required', '{"refusal": "unknown_number"}');
+    PERFORM identity.record_attempt('start', 'refused', 'unknown_number', NULL, v_digest, p_device_id, p_now);
+    RETURN identity.outcome('not_registered', '{"refusal": "unknown_number"}');
   END IF;
 
   v_policy := identity.policy_for(v_user.id);
@@ -64,7 +60,10 @@ BEGIN
       'masked_email', identity.mask_email(v_user.email),
       'code_issued', v_code_id IS NOT NULL,
       'code_id', v_code_id,
-      'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END
+      'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END,
+      'retry_after_seconds', CASE
+        WHEN v_code_id IS NULL AND v_invitation.id IS NULL THEN identity.cap_wait(v_user.id, p_now)
+      END
     ) || CASE
            WHEN v_invitation.id IS NOT NULL THEN jsonb_build_object('invitation', true)
            ELSE '{}'::jsonb
@@ -76,7 +75,9 @@ BEGIN
        identity.device_trusted(v_user.id, p_device_id, coalesce(p_device_token_hash, ''), p_now)
      ) THEN
     PERFORM identity.record_attempt('start', 'pin_locked', 'locked', v_user.id, v_digest, p_device_id, p_now);
-    RETURN identity.outcome('pin_locked', '{"refusal": "locked"}');
+    RETURN identity.outcome('pin_locked', jsonb_build_object(
+      'refusal', 'locked', 'masked_email', identity.mask_email(v_user.email)
+    ));
   END IF;
 
   PERFORM identity.record_attempt('start', 'pin_required', NULL, v_user.id, v_digest, p_device_id, p_now);

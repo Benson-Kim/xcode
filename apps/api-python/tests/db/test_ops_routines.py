@@ -750,6 +750,7 @@ OPS_CALLS = [
     ("ops_clear_pause", ("x", "r", EMAIL, T0)),
     ("ops_revoke_sessions", ("x", "r", EMAIL, T0)),
     ("ops_account_state", ("x", "r", EMAIL, T0)),
+    ("ops_reset_sign_ins", ("x", "r", T0)),
 ]
 
 
@@ -769,7 +770,7 @@ AUTH_CALLS = [
     ("auth_pin", ("r", PHONE, "d", None, False, None, None, None, False, T0)),
     (
         "auth_check_code",
-        ("r", PHONE, "d", "pin_reset", None, None, None, True, None, None, None, T0),
+        ("r", PHONE, "d", "pin_reset", None, None, None, "web", True, None, None, None, T0),
     ),
     ("auth_resend_code", ("r", PHONE, "d", "pin_reset", None, False, T0)),
     ("auth_change_pin", ("r", None, "d", False, None, None, T0)),
@@ -781,7 +782,23 @@ AUTH_CALLS = [
     ("auth_verify_code", ("r", PHONE, "d", "pin_reset", None, None, T0)),
     (
         "auth_complete_pin",
-        ("r", PHONE, "d", "pin_reset", None, False, None, None, None, True, None, None, None, T0),
+        (
+            "r",
+            PHONE,
+            "d",
+            "pin_reset",
+            None,
+            False,
+            None,
+            None,
+            None,
+            "web",
+            True,
+            None,
+            None,
+            None,
+            T0,
+        ),
     ),
     ("auth_refresh", ("r", "t", "d", "n", T0)),
     ("auth_sign_out", ("r", "t", "d", T0)),

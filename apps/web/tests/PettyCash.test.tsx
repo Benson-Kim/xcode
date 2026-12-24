@@ -46,6 +46,14 @@ async function openDialog(name: string, opener: string) {
   return screen.findByRole("dialog", { name });
 }
 
+// Takes a less used action of a row, from its More menu.
+async function fromMore(entry: string, action: string) {
+  fireEvent.click(
+    await screen.findByRole("button", { name: `More actions, ${entry}` }),
+  );
+  fireEvent.click(await screen.findByRole("menuitem", { name: action }));
+}
+
 // Credit notes and cash are recorded from the Cash received view.
 const showCash = async () =>
   fireEvent.click(await screen.findByRole("tab", { name: "Cash received" }));
@@ -72,7 +80,7 @@ it("shows the four day figures from the overview and the day's expenses, with no
   expect(figure("Cash balance")).toHaveTextContent("KES 13,000");
   expect(figure("Opening balance")).toHaveTextContent(/^12,000$/);
   expect(figure("Cash issued")).toHaveTextContent(/^5,000$/);
-  expect(figure("Expenses")).toHaveTextContent(/^3,500$/);
+  expect(figure("Spent")).toHaveTextContent(/^3,500$/);
   expect(figure("Credit notes")).toHaveTextContent(/^500$/);
 
   const tyres = await screen.findByRole("row", { name: /KDA 482M/ });
@@ -180,7 +188,9 @@ it("shows Edit and Delete from the entry's own flags", async () => {
     within(mine).getByRole("button", { name: "Edit KDA 482M, KES 3,500" }),
   ).toBeInTheDocument();
   expect(
-    within(mine).getByRole("button", { name: "Delete KDA 482M, KES 3,500" }),
+    within(mine).getByRole("button", {
+      name: "More actions, KDA 482M, KES 3,500",
+    }),
   ).toBeInTheDocument();
   expect(
     within(screen.getByRole("row", { name: /KDB 100X/ })).queryByRole("button"),
@@ -332,11 +342,13 @@ it("keeps a sent-back expense out of the ticks and off the Approve button, thoug
     within(back).queryByRole("button", { name: /^Approve / }),
   ).not.toBeInTheDocument();
   expect(
-    within(back).getByRole("button", { name: "Reject KDB 100X, KES 3,500" }),
+    within(back).getByRole("button", {
+      name: "More actions, KDB 100X, KES 3,500",
+    }),
   ).toBeInTheDocument();
   fireEvent.click(within(waiting).getByRole("checkbox"));
   expect(
-    screen.getByRole("button", { name: "Approve 1, KES 3,500" }),
+    screen.getByRole("button", { name: "Approve 1 selected · 3,500" }),
   ).toBeInTheDocument();
   expect(writes(fetcher)).toEqual([]);
 });
@@ -347,9 +359,7 @@ it("deletes a waiting expense without a reason, after confirming", async () => {
     entries: [expense({ canRemove: true })],
   });
   renderInApp(<PettyCashPage />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Delete KDA 482M, KES 3,500" }),
-  );
+  await fromMore("KDA 482M, KES 3,500", "Delete");
   const dialog = await screen.findByRole("dialog", { name: "Delete expense" });
   expect(within(dialog).queryByLabelText("Reason")).not.toBeInTheDocument();
   expect(within(dialog).getByText("KES 3,500")).toBeInTheDocument();
@@ -377,9 +387,7 @@ it("will not delete an approved expense without a reason", async () => {
     entries: [expense({ status: "approved", canRemove: true })],
   });
   renderInApp(<PettyCashPage />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Delete KDA 482M, KES 3,500" }),
-  );
+  await fromMore("KDA 482M, KES 3,500", "Delete");
   const dialog = await screen.findByRole("dialog", {
     name: "Delete approved expense",
   });
@@ -418,9 +426,7 @@ it("rejects a waiting expense with a reason, and the row shows Rejected with it,
     ],
   });
   renderInApp(<PettyCashPage />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Reject KDA 482M, KES 3,500" }),
-  );
+  await fromMore("KDA 482M, KES 3,500", "Reject");
   const dialog = await screen.findByRole("dialog", { name: "Reject expense" });
   const reject = within(dialog).getByRole("button", { name: "Reject" });
   expect(reject).toHaveClass("btn", "bad");
@@ -479,10 +485,11 @@ it("reopens an approved or rejected expense with a reason, and it waits again wi
       { name: /^Reopen/ },
     ),
   ).not.toBeInTheDocument();
-  const reopen = within(rejected).getByRole("button", {
-    name: "Reopen KDA 482M, KES 3,500",
-  });
-  expect(reopen).toHaveClass("act", "warn");
+  fireEvent.click(
+    within(rejected).getByRole("button", { name: /^More actions, / }),
+  );
+  const reopen = await screen.findByRole("menuitem", { name: "Reopen" });
+  expect(reopen).toHaveClass("warn");
   fireEvent.click(reopen);
   const dialog = await screen.findByRole("dialog", { name: "Reopen expense" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Reopen" }));
@@ -526,12 +533,14 @@ it("reopens an approved or rejected expense with a reason, and it waits again wi
   expect(within(row).queryByText("Waiting")).not.toBeInTheDocument();
 });
 
-it("puts send back, reject and delete under More when two or more apply, and shows one alone as a button", async () => {
+it("keeps Edit, Send back and Approve as buttons with an icon, puts reject and delete under More, and hides More when there is nothing in it", async () => {
   const fetcher = servePettyCash({
     permissions: REVIEWS,
     entries: [
       expense({
         id: "e1",
+        canEdit: true,
+        canReview: true,
         canSendBack: true,
         canReject: true,
         canRemove: true,
@@ -542,7 +551,7 @@ it("puts send back, reject and delete under More when two or more apply, and sho
         canReject: true,
         canRemove: true,
       }),
-      expense({ id: "e3", registration: "KDC 200Y", canReject: true }),
+      expense({ id: "e3", registration: "KDC 200Y", canSendBack: true }),
       expense({
         id: "e4",
         registration: "KDD 300Z",
@@ -555,34 +564,38 @@ it("puts send back, reject and delete under More when two or more apply, and sho
   });
   renderInApp(<PettyCashPage />);
   const three = await rowOf(/KDA 482M/);
-  expect(
-    within(three).queryByRole("button", {
-      name: /^(Send back|Reject|Delete) /,
-    }),
-  ).not.toBeInTheDocument();
-  const more = within(three).getByRole("button", { name: /^More / });
-  expect(more).toHaveClass("act", "plain", "more");
+  const buttons = within(three).getAllByRole("button");
+  expect(buttons.map((button) => button.className)).toEqual([
+    "ib2 mo",
+    "ib2 ed",
+    "ib2 sb",
+    "ib2 ok",
+  ]);
+  expect(buttons.map((button) => button.textContent)).toEqual([
+    "",
+    "Edit",
+    "Send back",
+    "Approve",
+  ]);
+  for (const button of buttons)
+    expect(button.querySelector("svg")).not.toBeNull();
+  const more = within(three).getByRole("button", { name: /^More actions, / });
   expect(more).toHaveAttribute("aria-haspopup", "menu");
-  expect(more.querySelector("svg")).not.toBeNull();
   expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   fireEvent.click(more);
   const menu = await screen.findByRole("menu");
   expect(menu).toHaveClass("pop", "row");
   const items = within(menu).getAllByRole("menuitem");
-  expect(items.map((item) => item.textContent)).toEqual([
-    "Send back",
-    "Reject",
-    "Delete",
-  ]);
-  expect(items.map((item) => item.className)).toEqual(["", "bad", "bad"]);
+  expect(items.map((item) => item.textContent)).toEqual(["Reject", "Delete"]);
+  expect(items.map((item) => item.className)).toEqual(["bad", "bad"]);
 
-  fireEvent.click(items[1]);
+  fireEvent.click(items[0]);
   expect(screen.queryByRole("menu")).not.toBeInTheDocument();
   await screen.findByRole("dialog", { name: "Reject expense" });
   fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
 
   const two = screen.getByRole("row", { name: /KDB 100X/ });
-  fireEvent.click(within(two).getByRole("button", { name: /^More / }));
+  fireEvent.click(within(two).getByRole("button", { name: /^More actions, / }));
   expect(
     within(await screen.findByRole("menu"))
       .getAllByRole("menuitem")
@@ -592,20 +605,17 @@ it("puts send back, reject and delete under More when two or more apply, and sho
   await waitFor(() => expect(screen.queryByRole("menu")).toBeNull());
 
   const one = screen.getByRole("row", { name: /KDC 200Y/ });
-  expect(within(one).queryByRole("button", { name: /^More / })).toBeNull();
-  const single = within(one).getByRole("button", {
-    name: "Reject KDC 200Y, KES 3,500",
-  });
-  expect(single).toHaveClass("act", "bad");
-  expect(single).toHaveTextContent("Reject");
+  expect(
+    within(one).queryByRole("button", { name: /^More actions, / }),
+  ).toBeNull();
+  expect(within(one).getAllByRole("button")).toHaveLength(1);
 
   const sentBack = screen.getByRole("row", { name: /KDD 300Z/ });
-  expect(within(sentBack).queryByRole("button", { name: /^More / })).toBeNull();
   expect(
     within(sentBack).queryByRole("button", { name: /^Send back / }),
   ).toBeNull();
   expect(
-    within(sentBack).getByRole("button", { name: /^Reject / }),
+    within(sentBack).getByRole("button", { name: /^More actions, / }),
   ).toBeInTheDocument();
   expect(writes(fetcher)).toEqual([]);
 });
@@ -643,11 +653,17 @@ it("shows no Edit, Delete, Reopen or More on a row the server has closed to this
     within(open).getByRole("button", { name: /^Edit / }),
   ).toBeInTheDocument();
   expect(
-    within(open).getByRole("button", { name: /^More / }),
+    within(open).getByRole("button", { name: /^More actions, / }),
   ).toBeInTheDocument();
   for (const pattern of [/KDB 100X/, /KDC 200Y/]) {
     const old = screen.getByRole("row", { name: pattern });
-    for (const name of [/^Edit /, /^Delete /, /^Reopen /, /^More /, /^Reject /])
+    for (const name of [
+      /^Edit /,
+      /^Delete /,
+      /^Reopen /,
+      /^More actions, /,
+      /^Reject /,
+    ])
       expect(within(old).queryByRole("button", { name })).toBeNull();
   }
 });
@@ -1326,9 +1342,7 @@ it("closes the dialog on a 409, shows the message on the page and loads the list
         : undefined,
   });
   renderInApp(<PettyCashPage />);
-  fireEvent.click(
-    await screen.findByRole("button", { name: "Delete KDA 482M, KES 3,500" }),
-  );
+  await fromMore("KDA 482M, KES 3,500", "Delete");
   const dialog = await screen.findByRole("dialog", { name: "Delete expense" });
   fireEvent.click(within(dialog).getByRole("button", { name: "Delete" }));
 
@@ -1398,7 +1412,7 @@ it("opens on the business date, with the same period picker as Central expenses 
   ).not.toBeInTheDocument();
 });
 
-it("shows several days: asks for the figures and entries of the span, labels them and turns Approve day into Approve all", async () => {
+it("shows several days: asks for the figures and entries of the span, labels them, and Approve counts what waits in the span", async () => {
   const fetcher = servePettyCash({
     permissions: permissionsOf({ canApproveDay: true, canApproveItem: true }),
     entries: [
@@ -1410,7 +1424,7 @@ it("shows several days: asks for the figures and entries of the span, labels the
   renderInApp(<PettyCashPage />);
   await screen.findByRole("row", { name: /KDB 100X/ });
   expect(
-    screen.getByRole("button", { name: "Approve day, KES 3,500" }),
+    screen.getByRole("button", { name: "Approve 1 · 3,500" }),
   ).toBeInTheDocument();
   expect(
     screen.queryByText("Wednesday 30 Sep 2026", { selector: "td" }),
@@ -1423,7 +1437,7 @@ it("shows several days: asks for the figures and entries of the span, labels the
   expect(await trigger("Period, 27 Sep to 3 Oct 2026")).toBeInTheDocument();
   const figure = (label: string) =>
     within(figures).getByText(label).nextSibling;
-  expect(figure("Expenses")).toHaveTextContent(/^14,000$/);
+  expect(figure("Spent")).toHaveTextContent(/^14,000$/);
   expect(figure("Credit notes")).toHaveTextContent(/^2,000$/);
   expect(figure("Cash issued")).toHaveTextContent(/^21,000$/);
   expect(figure("Opening balance")).toHaveTextContent(/^9,000$/);
@@ -1449,10 +1463,10 @@ it("shows several days: asks for the figures and entries of the span, labels the
     screen.queryByRole("row", { name: /KDC 200Y/ }),
   ).not.toBeInTheDocument();
   expect(
-    await screen.findByRole("button", { name: "Approve all, KES 9,000" }),
+    await screen.findByRole("button", { name: "Approve 3 · 9,000" }),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: /^Approve day/ }),
+    screen.queryByRole("button", { name: "Approve 1 · 3,500" }),
   ).not.toBeInTheDocument();
   expect(
     screen.queryByRole("columnheader", { name: "Date" }),
@@ -1721,9 +1735,7 @@ it("filters expenses by status and by search", async () => {
       entryReads(fetcher).some((path) => path.includes("status=waiting")),
     ).toBe(true),
   );
-  expect(
-    await screen.findByText("Nothing recorded on this day."),
-  ).toBeInTheDocument();
+  expect(await screen.findByText("Nothing matches.")).toBeInTheDocument();
 
   fireEvent.change(screen.getByRole("searchbox", { name: "Search" }), {
     target: { value: "tyres" },
@@ -1746,7 +1758,7 @@ it("opens on the waiting filter when asked to", async () => {
   );
 });
 
-it("keeps Record spending, Credit note, Issue cash and Approve day to the permissions the server reports", async () => {
+it("keeps Record spending, Credit note, Issue cash and Approve to the permissions the server reports", async () => {
   servePettyCash({
     permissions: permissionsOf({
       canSpend: false,
@@ -1757,7 +1769,7 @@ it("keeps Record spending, Credit note, Issue cash and Approve day to the permis
   });
   const first = renderInApp(<PettyCashPage />);
   expect(
-    await screen.findByRole("button", { name: /^Approve day/ }),
+    await screen.findByRole("button", { name: "Approve 1 · 3,500" }),
   ).toBeInTheDocument();
   expect(
     screen.queryByRole("button", { name: "Record spending" }),
@@ -1784,7 +1796,7 @@ it("keeps Record spending, Credit note, Issue cash and Approve day to the permis
     await screen.findByRole("button", { name: "Record spending" }),
   ).toBeInTheDocument();
   expect(
-    screen.queryByRole("button", { name: /^Approve day/ }),
+    screen.queryByRole("button", { name: /^Approve/ }),
   ).not.toBeInTheDocument();
   await showCash();
   expect(
@@ -1817,7 +1829,7 @@ it("approves a day for the chosen manager and reports what was left", async () =
     "Peter Otieno",
   );
   fireEvent.click(
-    await screen.findByRole("button", { name: "Approve these, KES 3,500" }),
+    await screen.findByRole("button", { name: "Approve 1 · 3,500" }),
   );
   expect(
     await screen.findByText(
@@ -1904,7 +1916,7 @@ it("puts the figure cards above the tabs, as Central expenses does, and moves be
     "Cash balance",
     "Opening balance",
     "Cash issued",
-    "Expenses",
+    "Spent",
     "Credit notes",
   ])
     expect(within(figures).getByText(label)).toBeInTheDocument();
@@ -1934,7 +1946,7 @@ it("puts the toolbar buttons in the design's order", async () => {
     }),
   });
   renderInApp(<PettyCashPage />);
-  await screen.findByRole("button", { name: "Approve day, KES 3,500" });
+  await screen.findByRole("button", { name: "Approve 1 · 3,500" });
   const names = () =>
     screen
       .getAllByRole("button")
@@ -1944,11 +1956,11 @@ it("puts the toolbar buttons in the design's order", async () => {
           "Record spending",
           "Issue cash",
           "Credit note",
-          "Approve day, KES 3,500",
+          "Approve 1 · 3,500",
         ].includes(name ?? ""),
       );
-  // The actions on the headline card follow the view and end with the main one, then Approve day on the bar of the Expenses view.
-  expect(names()).toEqual(["Record spending", "Approve day, KES 3,500"]);
+  // The actions on the headline card follow the view and end with the main one, then Approve under the bar of the Expenses view.
+  expect(names()).toEqual(["Record spending", "Approve 1 · 3,500"]);
   await showCash();
   expect(names()).toEqual(["Credit note", "Issue cash"]);
 });
@@ -2079,13 +2091,13 @@ it("ticks two waiting expenses and approves exactly those with their versions", 
     screen.getByRole("checkbox", { name: "Select KDA 482M, KES 3,500" }),
   );
   expect(
-    screen.getByRole("button", { name: "Approve 1, KES 3,500" }),
+    screen.getByRole("button", { name: "Approve 1 selected · 3,500" }),
   ).toBeInTheDocument();
   fireEvent.click(
     screen.getByRole("checkbox", { name: "Select KDB 100X, KES 1,500" }),
   );
   fireEvent.click(
-    await screen.findByRole("button", { name: "Approve 2, KES 5,000" }),
+    await screen.findByRole("button", { name: "Approve 2 selected · 5,000" }),
   );
 
   expect(
@@ -2156,7 +2168,7 @@ it("approves every day of a period at once, naming what waits", async () => {
   renderInApp(<PettyCashPage />);
   await choosePreset("This week");
   fireEvent.click(
-    await screen.findByRole("button", { name: "Approve all, KES 9,000" }),
+    await screen.findByRole("button", { name: "Approve 3 · 9,000" }),
   );
   expect(
     await screen.findByText("Approved 3 entries, KES 9,000."),
@@ -2184,9 +2196,7 @@ it("reads the amount waiting from the figures and disables the button when nothi
         : undefined,
   });
   renderInApp(<PettyCashPage />);
-  expect(
-    await screen.findByRole("button", { name: "Approve day" }),
-  ).toBeDisabled();
+  expect(await screen.findByRole("button", { name: "Approve" })).toBeDisabled();
 });
 
 it("lists a credit note on Cash received with its type, who, why and money out, with no status or payee, and the net below", async () => {
@@ -2488,7 +2498,7 @@ it("opens the new vehicle form from the spending form with the registration type
   expect(writes(fetcher)).toEqual([]);
 });
 
-it("narrows the expenses to a vehicle: the list, Approve all and the export follow it, the figures and Cash received do not, and ticks clear", async () => {
+it("narrows the expenses to a vehicle: the list, Approve and the export follow it, the figures and Cash received do not, and ticks clear", async () => {
   URL.createObjectURL = vi.fn(() => "blob:petty");
   URL.revokeObjectURL = vi.fn();
   const click = vi
@@ -2542,22 +2552,22 @@ it("narrows the expenses to a vehicle: the list, Approve all and the export foll
     ),
   );
   expect(
-    screen.getByRole("button", { name: "Approve 1, KES 3,500" }),
+    screen.getByRole("button", { name: "Approve 1 selected · 3,500" }),
   ).toBeInTheDocument();
 
   choose(vehicle, "KDB 100X · 7");
   expect(
     await screen.findByRole("button", {
-      name: "Approve all KDB 100X, KES 9,350",
+      name: "Approve 1 · 9,350",
     }),
   ).toBeInTheDocument();
   expect(screen.queryByRole("row", { name: /KDA 482M/ })).toBeNull();
-  expect(screen.queryByRole("button", { name: /^Approve 1,/ })).toBeNull();
+  expect(screen.queryByRole("button", { name: /selected/ })).toBeNull();
   expect(
     entryReads(fetcher).some((path) => path.includes("vehicleId=v2")),
   ).toBe(true);
   const figures = screen.getByRole("group", { name: "Day figures" });
-  expect(within(figures).getByText("Expenses").nextSibling).toHaveTextContent(
+  expect(within(figures).getByText("Spent").nextSibling).toHaveTextContent(
     /^3,500$/,
   );
   expect(
@@ -2569,7 +2579,7 @@ it("narrows the expenses to a vehicle: the list, Approve all and the export foll
   choose(screen.getByRole("combobox", { name: "Status" }), "Approved");
   await screen.findByText("Approved");
   expect(
-    screen.getByRole("button", { name: "Approve all KDB 100X, KES 9,350" }),
+    screen.getByRole("button", { name: "Approve 1 · 9,350" }),
   ).toBeInTheDocument();
 
   fireEvent.click(screen.getByRole("button", { name: "Export" }));
@@ -2579,9 +2589,7 @@ it("narrows the expenses to a vehicle: the list, Approve all and the export foll
     "/api/setup/pettycash/export?from=2026-09-30&to=2026-09-30&vehicleId=v2&view=expenses&status=approved&format=xlsx",
   );
 
-  fireEvent.click(
-    screen.getByRole("button", { name: "Approve all KDB 100X, KES 9,350" }),
-  );
+  fireEvent.click(screen.getByRole("button", { name: "Approve 1 · 9,350" }));
   await waitFor(() =>
     expect(writes(fetcher)).toEqual([
       {
@@ -2602,4 +2610,57 @@ it("narrows the expenses to a vehicle: the list, Approve all and the export foll
   );
   expect(cashReads.some((path) => path.includes("vehicleId"))).toBe(false);
   click.mockRestore();
+});
+
+it("shows what is left on earlier days beside Approve, and opens the first of those days whole", async () => {
+  const both = permissionsOf({ canApproveItem: true, canApproveDay: true });
+  const fetcher = servePettyCash({
+    permissions: both,
+    answer: (path) =>
+      path === "/api/setup/pettycash/overview"
+        ? json(
+            overviewOf(both, BUSINESS_DATE, {
+              earlier: {
+                waiting: 10000,
+                waitingCount: 2,
+                waitingSince: "2026-09-08",
+                sentBackCount: 1,
+                sentBackOn: "2026-09-09",
+                sentBackItem: "Side mirror",
+              },
+            }),
+          )
+        : undefined,
+  });
+  renderInApp(<PettyCashPage />);
+  const waiting = await screen.findByRole("button", {
+    name: "2 waiting · 10,000 Since 8 Sep",
+  });
+  expect(waiting).toHaveClass("pcearly", "wait");
+  expect(
+    screen.getByRole("button", { name: "1 sent back 9 Sep, Side mirror" }),
+  ).toHaveClass("pcearly", "back");
+
+  choose(screen.getByRole("combobox", { name: "Status" }), "Approved");
+  fireEvent.click(waiting);
+  await waitFor(() =>
+    expect(entryReads(fetcher).at(-1)).toMatch(/from=2026-09-08&to=2026-09-08/),
+  );
+  expect(entryReads(fetcher).at(-1)).not.toContain("status=");
+  // Nothing is left before that day: the strip goes.
+  await waitFor(() =>
+    expect(screen.queryByRole("button", { name: /sent back/ })).toBeNull(),
+  );
+});
+
+it("adds up every page in the total row, as the server counts it", async () => {
+  servePettyCash({
+    entries: Array.from({ length: 30 }, (_, at) =>
+      expense({ id: `e${at}`, total: 100, unitAmount: 100 }),
+    ),
+  });
+  renderInApp(<PettyCashPage />);
+  expect(
+    (await screen.findByText("Expenses, 30 entries")).closest("tr"),
+  ).toHaveTextContent("3,000");
 });

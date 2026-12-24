@@ -39,8 +39,8 @@ function signIn(businessDate: string, sundayWeekSince: string | null) {
   return render(<AppShell onSignOut={() => {}} />);
 }
 
-// The organization's name shows under the brand once the appearance has loaded.
-const appearanceLoaded = () => screen.findAllByText("Demo Fleet");
+// The menu holds a placeholder until the appearance has loaded, then the XCODE logo.
+const appearanceLoaded = () => screen.findAllByAltText("XCODE");
 
 const notice = () =>
   screen.queryByText("The week now runs Sunday to Saturday.");

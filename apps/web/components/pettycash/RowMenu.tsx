@@ -9,15 +9,15 @@ import {
 } from "react";
 import { createPortal } from "react-dom";
 
-import { ChevronIcon, popLayer, useAnchoredPosition, useDismiss } from "../ui";
+import { MoreIcon, popLayer, useAnchoredPosition, useDismiss } from "../ui";
 
 export type RowMenuItem = {
   label: string;
-  tone?: "bad";
+  tone?: "bad" | "warn";
   onSelect: () => void;
 };
 
-// The less used actions of a row under one "More" button (.act.more) that opens a small list (.pop.row), lined up
+// The less used actions of a row under one "More" button (.ib2.mo) that opens a small list (.pop.row), lined up
 // with the button's right edge.
 export function RowMenu({
   label,
@@ -58,18 +58,17 @@ export function RowMenu({
       <button
         ref={trigger}
         type="button"
-        className="act plain more disabled:cursor-default disabled:opacity-45"
+        className="ib2 mo"
         aria-haspopup="menu"
         aria-expanded={open}
         aria-controls={open ? menuId : undefined}
-        aria-label={`More ${label}`}
+        aria-label={`More actions, ${label}`}
         disabled={disabled}
         onClick={(event) =>
           setLayer(open ? null : popLayer(event.currentTarget))
         }
       >
-        More
-        <ChevronIcon />
+        <MoreIcon />
       </button>
       {layer &&
         createPortal(

@@ -109,7 +109,9 @@ jobs:
           python -m pip install --upgrade pip
           pip install pip-audit
       - name: pip-audit (locked runtime deps)
-        run: pip-audit --strict -r requirements.lock.txt
+        # CVE-2026-137940: a crash in Pillow's ImageMath, which neither this code nor reportlab uses. No fixed
+        # release exists yet (13.0.0 is the latest); remove the exception when one does.
+        run: pip-audit --strict --ignore-vuln CVE-2026-137940 -r requirements.lock.txt
 
   db-verify:
     name: ${{ matrix.postgres == '18' && 'db-verify' || format('db-verify (PostgreSQL {0})', matrix.postgres) }}

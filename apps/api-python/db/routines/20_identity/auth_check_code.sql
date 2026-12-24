@@ -1,5 +1,5 @@
--- api.auth_check_code(p_request_id text, p_phone text, p_device_id text, p_purpose text, p_code_hash text, p_replacement_code_hash text, p_device_name text, p_trust boolean, p_device_token_hash text, p_refresh_token_hash text, p_trust_days integer, p_now timestamptz) RETURNS jsonb
--- Purpose: N03, the code step (docs/07-auth.md 12.6): an unknown number answers as the PIN-reset code a stranger could have asked for (tries left, the third code_resent; any other purpose has no code); a wrong code counts and the third voids it and issues a replacement (code_resent, silent past the hourly and daily caps); a first_setup or pin_reset code that matches answers code_verified and is kept for N06; a new_device code that matches clears both lock scopes, trusts the device (remembered with its token when p_trust, else for this session only), logs "Device trusted" when remembered, and signs in.
+-- api.auth_check_code(p_request_id text, p_phone text, p_device_id text, p_purpose text, p_code_hash text, p_replacement_code_hash text, p_device_name text, p_device_kind text, p_trust boolean, p_device_token_hash text, p_refresh_token_hash text, p_trust_days integer, p_now timestamptz) RETURNS jsonb
+-- Purpose: N03, the code step (docs/07-auth.md 12.6): an unknown number answers as the PIN-reset code a stranger could have asked for (tries left, the third code_resent; any other purpose has no code); a wrong code counts and the third voids it and issues a replacement (code_resent; past the hourly and daily caps none is issued and retry_after_seconds says how long to wait); a first_setup or pin_reset code that matches answers code_verified and is kept for N06; a new_device code that matches on a phone the person has no place left for answers phones_full with the code kept; otherwise it clears both lock scopes, trusts the device (remembered with its token when p_trust, else for this session only), logs "Phone registered, {name}" or, for a remembered browser, "Device trusted", and signs in.
 -- Callers: IdentityRoutines.check_code; the code-step use case (N03).
 -- Reads: identity.users, identity.verification_codes, identity.sign_in_attempts, and what identity.policy_for reads. Writes: identity.verification_codes, identity.users (counters, last sign-in, version), identity.trusted_devices, identity.refresh_tokens, identity.sign_in_attempts, and the change log through identity.log_sign_in.
 -- Raises: none.
@@ -13,6 +13,7 @@ CREATE OR REPLACE FUNCTION api.auth_check_code(
   p_code_hash text,
   p_replacement_code_hash text,
   p_device_name text,
+  p_device_kind text,
   p_trust boolean,
   p_device_token_hash text,
   p_refresh_token_hash text,
@@ -34,6 +35,8 @@ DECLARE
   v_code_id uuid;
   v_policy identity.policy;
   v_trust boolean := coalesce(p_trust, true);
+  v_kind text := coalesce(p_device_kind, 'phone');
+  v_words text[];
   v_before json;
   v_result jsonb;
 BEGIN
@@ -88,7 +91,8 @@ BEGIN
         'purpose', p_purpose,
         'code_issued', v_code_id IS NOT NULL,
         'code_id', v_code_id,
-        'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END
+        'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END,
+        'retry_after_seconds', CASE WHEN v_code_id IS NULL THEN identity.cap_wait(v_user.id, p_now) END
       ));
     END IF;
     PERFORM identity.record_attempt('code', 'refused', v_check.refusal, v_user.id, v_digest, p_device_id, p_now);
@@ -108,17 +112,23 @@ BEGIN
     RETURN identity.outcome('refused', '{"refusal": "inactive"}');
   END IF;
 
+  -- Before any state change, so the same code works once a phone is removed.
+  IF v_kind = 'phone' AND identity.phones_full(v_user.id, p_device_id, p_now) THEN
+    PERFORM identity.record_attempt('code', 'refused', 'phones_full', v_user.id, v_digest, p_device_id, p_now);
+    RETURN identity.outcome('refused', '{"refusal": "phones_full"}');
+  END IF;
+
   v_before := tenancy.sign_in_snapshot(v_user.id, p_now);
   UPDATE identity.verification_codes SET consumed = true WHERE id = v_check.code_id;
   UPDATE identity.users SET failed_attempts = 0, untrusted_failed_attempts = 0 WHERE id = v_user.id;
   PERFORM identity.trust_device(
-    v_user.id, p_device_id, p_device_name, p_device_token_hash, v_trust, p_trust_days, p_now
+    v_user.id, p_device_id, p_device_name, v_kind, p_device_token_hash, v_trust, p_trust_days,
+    p_now
   );
   v_result := identity.issue_session(v_user.id, p_device_id, p_refresh_token_hash, v_policy, true, p_now);
   PERFORM identity.touch_version(v_user.id);
-  IF v_trust THEN
-    PERFORM identity.log_sign_in(v_user.id, v_user.id, ARRAY['Device trusted'], v_before, p_now);
-  END IF;
+  v_words := identity.registered_words(v_kind, p_device_name, v_trust);
+  PERFORM identity.log_sign_in(v_user.id, v_user.id, v_words, v_before, p_now);
   PERFORM identity.record_attempt('code', 'authenticated', NULL, v_user.id, v_digest, p_device_id, p_now);
   RETURN v_result || jsonb_build_object(
     'device_token_issued', v_trust AND p_device_token_hash IS NOT NULL

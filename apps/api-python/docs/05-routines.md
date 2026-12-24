@@ -307,8 +307,8 @@ of `authenticated`, `verification_required`, `check_email`, `silent`, `code_veri
 not) and `p_trust_days` carries `XCODE_AUTH_TRUST_LIFETIME_DAYS` (`NULL` = trust without
 expiry): both are settings of the service that the routines need to decide.
 
-`identity.mask_email(text)`: the first character, `***`, then everything from the first `@`;
-`***` alone when there is no `@` or it is the first character.
+`identity.mask_email(text)`: the first and last characters of the name with `•••` between (the first only when it has one or two), then everything from the first `@`;
+`•••` alone when there is no `@` or it is the first character.
 
 ## 4. Tenant routines
 
@@ -512,7 +512,7 @@ date `today` comes from it. `earliest` is `tenancy.earliest_writable(organizatio
 | Routine | Gate (any of) | Parameters | Returns | Steps, in order (the first refusal answers) | Logs |
 |---|---|---|---|---|---|
 | `api.pettycash_overview_get` | `pettycash.view` | `p_date date, p_period text, p_holder_id uuid, p_from date, p_to date, p_now, p_vehicle_id uuid DEFAULT NULL` | `jsonb` `PettyCashOverviewDto` | with `p_from` or `p_to`: `check_period`, else `check_date(p_date or today)` and `pettycash_period_invalid`; holder not visible `XC404` | |
-| `api.pettycash_entry_list` | `pettycash.view` | `p_from date, p_to date, p_holder_id uuid, p_kinds text[], p_statuses text[], p_q text, p_page, p_page_size, p_now, p_vehicle_id uuid DEFAULT NULL` | paged `PettyCashEntryDto` documents, order `entry_date, kind, id` | `page_out_of_range`; `history_dates_order`; `history_text_length` (200); `pettycash_kind_invalid`; `pettycash_status_invalid` (`waiting`, `approved`, `sentBack`, `rejected`); `XC404` holder | |
+| `api.pettycash_entry_list` | `pettycash.view` | `p_from date, p_to date, p_holder_id uuid, p_kinds text[], p_statuses text[], p_q text, p_page, p_page_size, p_now, p_vehicle_id uuid DEFAULT NULL` | paged `PettyCashEntryDto` documents with `amount` (what every entry found comes to, rejected left out), order `entry_date, kind`, status (sent back, waiting, approved, rejected), `id` | `page_out_of_range`; `history_dates_order`; `history_text_length` (200); `pettycash_kind_invalid`; `pettycash_status_invalid` (`waiting`, `approved`, `sentBack`, `rejected`); `XC404` holder | |
 | `api.pettycash_options_get` | `spend`, `spend_other`, `edit_own`, `edit`, `issue`, `credit` | `p_date date, p_now` | `jsonb` `{vehicles, items, holders}` | `check_date`; vehicles visible and in the fleet on the date and items in use on it, for the four expense rights; holders (active only) for `spend_other`, `issue`, `credit` (`PC-30`) | |
 | `api.pettycash_dashboard_get` | `dash.pettycash` | `p_now` | `jsonb` `{float, approvals}` | the float card when the actor holds `pettycash.spend`, the approvals card when they hold `pettycash.approve_item`, each null otherwise (DEC-25; `PC-22` with "waiting" meaning not sent back) | |
 | `api.pettycash_entry_create` | `spend`, `spend_other`, `issue`, `credit` | `p_id uuid (nullable), p_kind text, p_date, p_unit_amount, p_holder_id, p_vehicle_id, p_expense_item_id, p_units, p_payee, p_note, p_reimbursable, p_now` | `jsonb` `{id, version, status, balance, outcome}` | 1 `check_line`; 2 `p_id` known: another actor's entry `pettycash_already_saved` (`XC409`, `DETAIL.current = null`), the actor's own `outcome = replayed` (body not read, `PC-15`); 3 holder (below); 4 `check_date`; 5 `tenancy.check_writable(date)`; 6 `lock_float`; 7 `check_expense`; 8 `guard_float(effect)`; 9 insert (expense `waiting`) | `Recorded {subject}`; `vehicle_id` for expenses; audit `pettycash.created` |
@@ -558,6 +558,7 @@ takes a client-chosen id is `api.pettycash_entry_create` (`docs/04` 6.2).
 | `api.ops_remove_user` | `xcode-api remove-user` | `p_operator, p_request_id, p_email, p_now` | `jsonb` `{user_id, removed, tokens}` | `XC404 not_found` | user `removed` and `security_version + 1` (only when it was active), every refresh token revoked; devices and membership untouched (`docs/07-auth.md` sections 6 and 9, parity); `operator_actions` row |
 | `api.ops_clear_pause` | `xcode-api clear-pause` | `p_operator, p_request_id, p_email, p_now` | `jsonb` `{user_id, was_paused}` | `XC404 not_found` | clears `paused_until` and `failed_attempts`; never `untrusted_failed_attempts` (`ClearLockout` parity); `operator_actions` row |
 | `api.ops_revoke_sessions` | `xcode-api revoke-sessions` | `p_operator, p_request_id, p_email, p_now` | `jsonb` `{user_id, devices, tokens}` | `XC404 not_found` | `security_version + 1`, revoke every device and token; `operator_actions` row |
+| `api.ops_reset_sign_ins` | `xcode-api reset-sign-ins --confirm` | `p_operator, p_request_id, p_now` | `jsonb` `{reset, kept}` | `XC409 sign_ins_already_reset` | once per database, for every person not removed and not an app review login: `pin_hash`, `pin_reset_required` and both counters cleared, `security_version + 1`, every device, token and code ended; one `signIn` change-log row each, "Sign in reset for the new system"; `operator_actions` row |
 | `api.meta_unassigned_user_count` | startup summary (as `xcode_app`) | none | `integer` (active users without an active membership, through `identity.active_organization`) | | none |
 | `api.ops_account_state` | `xcode-api account-state` | `p_operator, p_request_id, p_email, p_now` | `jsonb` `{user_id, status, has_pin, paused_until, failed_attempts, untrusted_failed_attempts, trusted_devices, live_refresh_tokens, active_membership}` (never a hash or digest) | `XC404 not_found` | `operator_actions` row |
 | `api.ops_seed_demo` | `xcode-api seed-demo` and, in development, `XCODE_DEMO_SEED` at startup (the CLI and the settings refuse elsewhere first) | `p_operator, p_request_id, p_environment, p_pins jsonb, p_now` (`p_pins`: email to PIN hash, made in Python like every PIN hash) | `jsonb` `{organization_id, created}` | `XC403 seed_development_only` (`p_environment` is not `development`), `XC409 organization_not_single` (more than one organization flagged `demo`), `XC409 seed_exists` (no organization is flagged `demo` but another exists: a database holding other data is never seeded) | the demo organization: the one flagged `demo` (`organization_ids_where_demo(true)`, a real organization may sit beside it), or, only when the database holds no organization at all, a new `Demo Fleet` (`demo-fleet`, flagged `demo`) with default rows and roles (`ops.seed_demo_organization`, shared with `api.ops_review_account_create`), the four .NET logins (`db/seeds/README.md`; a PIN hash only on an account this run creates, a removed login revived), the 13-item catalogue when there is none, and, when there is no vehicle, six weeks of history written day by day through the `api.*` business routines as the demo people at instants counted back from `p_now` (companies, vehicles with dated targets and an away period, scheduled items of every frequency a new item can have, investments, revenue with gaps, no-earnings and low-day reasons and corrections, petty cash in every entry state), so `tenancy.record_change` writes a realistic change log; idempotent (a second run answers `created: false` and adds nothing); runs under the demo-organization advisory lock shared with `api.ops_review_account_create`; `operator_actions` row. One call takes seconds, past `xcode_operator`'s 5 s `statement_timeout`, so the gateway runs it with `SET LOCAL statement_timeout = '120s'` (`OpsRoutines.seed_demo`) |
@@ -623,7 +624,7 @@ carried a computed `Name` key is open (`docs/13-open-questions.md` question 37).
 
 | Rule | Where |
 |---|---|
-| Masked email (`verification_required`) | `identity.mask_email(text)`: the first character of the stored address, `***`, then everything from the first `@` (`b***@example.com`); `***` alone without an `@` or with a leading one |
+| Masked email (`verification_required`) | `identity.mask_email(text)`: the first and last characters of the name with `•••` between (the first only when it has one or two), then everything from the first `@` (`m•••a@example.com`); `•••` alone without an `@` or with a leading one |
 | Registration | `setup.registration_normalize` (section 2.3) |
 | Phone | `identity.normalize_phone` (section 2.2) |
 | Percent | `round(x * 100)` half away from zero (`numeric` rounding in PostgreSQL is half away from zero; `expected` per day uses banker's rounding, implemented as `round(x, 2)` on a value checked for the half case, with a test pinning both) |
@@ -696,6 +697,7 @@ Helpers (schema `identity`, executor only):
 | `identity.count_wrong_pin` | `(p_user identity.users, p_trusted boolean, p_now timestamptz) RETURNS integer` (built without the unused device name) | adds one to the scope's counter; at five writes the change-log row "PIN locked after 5 wrong tries" through `identity.log_sign_in`; returns the new count |
 | `identity.unknown_pin_tries` | `(p_phone_digest text) RETURNS integer` | the number (at most 5) of history rows for the digest with `user_id` null, `operation` `sign_in` and refusal `unknown_number` — the lookup's one attempt row per A01/A02/N02 try; the decision routine's `pin` row is the trail, **not** counted (counting both would make N02 double-count, stepping `triesLeft` 3, 1 while a real untrusted account steps 4, 3, 2, 1 — a distinguisher, the opposite of `DEC-2`); index `ix_sign_in_attempts_unknown` |
 | `identity.unknown_code_tries` | `(p_phone_digest text, p_device_id text, p_now timestamptz) RETURNS integer` | built: NULL when no simulated reset code is live on this device (no `forgot_pin` row, A07 or N05, and no `code_resent` row of the digest and device in the last 10 minutes), else the device's wrong `code` rows after the newest of them (per device, as a real code is); the third try answers `code_resent` (`docs/07-auth.md` 12.16) |
+| `identity.cap_wait` | `(p_user_id uuid, p_now timestamptz) RETURNS integer` | the seconds until the hourly and daily caps allow another code, else null; read by `identity.code_caps` and by the code steps, which answer it as `retry_after_seconds` |
 | `identity.code_caps` (changed) | `(p_user_id uuid, p_skip_cooldown boolean, p_replacement boolean, p_now timestamptz) RETURNS boolean` | `docs/07-auth.md` 12.6: per person across purposes; the one-a-minute rule skipped for a replacement or with development codes |
 | `identity.issue_code` | `(p_user_id uuid, p_purpose text, p_device_id text, p_code_hash text, p_skip_cooldown boolean, p_replacement boolean, p_now timestamptz) RETURNS uuid` | caps, `identity.supersede_codes`, insert; the code id, or null when a cap stopped it (silent). Every issue path calls it (one place for the caps) |
 | `identity.matching_code` (changed) | `(p_user_id uuid, p_purpose text, p_device_id text, p_code_hash text, p_now timestamptz) RETURNS identity.code_check` (built: the type also carries `tries_left`) | as today, but the third wrong try consumes the code; `refusal` is `wrong_code` with the new field `voided` (true on the third) |
@@ -1226,3 +1228,30 @@ The routes are S65 to S68 of `docs/06-http-contract.md`, and the tables are in `
 | `tenancy.assigned_permissions` | a built-in role's defaults or a custom role's `tenancy.role_grants`, then overrides as before |
 | `api.access_role_list` | each role is `tenancy.role_document` (`built_in` and `version` added), built-in roles first, then by name |
 | `tenancy.save_person` | the role is any role of the organization, built-in or custom (`people_role_unknown` otherwise). A custom role is held `KEY SHARE` before the person is locked, so a role change or delete running at the same time either waits or counts this person among the holders whose tokens it ends |
+
+## 16. Registered phones, the go-live reset and petty cash (migration 0028, contract version 8)
+
+### 16.1 Helpers
+
+| Helper | Signature | Behaviour |
+|---|---|---|
+| `identity.phone_limit` | `() RETURNS integer` | 3: how many phones a person may have registered at once; web browsers do not count |
+| `identity.phones_full` | `(p_user_id uuid, p_device_id text, p_now timestamptz) RETURNS boolean` | that many other live phones are registered already; asked under the user row lock, so two phones cannot both take the last place |
+| `identity.registered_words` | `(p_kind text, p_name text, p_remembered boolean) RETURNS text[]` | "Phone registered, {name}" for a phone, "Device trusted" for a remembered browser, none for a browser trusted for the session only |
+| `identity.removed_words` | `(p_user_id uuid, p_now timestamptz, p_row_id uuid DEFAULT NULL) RETURNS text[]` | asked before a removal: "Phone removed, {name}" for each phone, then "Trusted device removed" once when a remembered browser goes |
+| `identity.trust_device` (changed) | gains `p_kind text` after `p_name` | stores `phone` or `web` on the device row |
+
+### 16.2 Changed routines
+
+| Routine | Change |
+|---|---|
+| `api.auth_start` | an unknown number is refused `not_registered`; no code is sent |
+| `api.auth_pin` | `pin_locked` carries `masked_email` for a real account |
+| `api.auth_request_code` | a `pin_reset` request carries `masked_email` for a registered number that may reset, issued or not |
+| `api.auth_check_code`, `api.auth_complete_pin` | gain `p_device_kind text` after `p_device_name`; a `new_device` code that matches on a fourth phone is refused `phones_full` with the code kept |
+| `api.auth_verify_device` | a fourth phone gets the uniform refusal |
+| `api.auth_device_remove`, `api.auth_revoke_device`, `api.people_sign_out` | logged with `identity.removed_words` |
+| `api.people_device_remove` | a phone: `people.edit` or `people.sign_in`; a browser: `people.sign_in` |
+| `tenancy.person_sign_in` | each device carries `kind`; a phone is listed from its first sign-in, a browser once it is remembered |
+| `api.pettycash_entry_list` | adds `amount` and orders each day by status (sent back, waiting, approved, rejected) |
+| `api.pettycash_overview_get` | adds `earlier`: what waits before the days shown, and the caller's own sent-back expenses there |

@@ -12,5 +12,5 @@ STABLE
 SECURITY DEFINER
 SET search_path = pg_catalog, pg_temp
 AS $$
-  SELECT 7;
+  SELECT 8;
 $$;

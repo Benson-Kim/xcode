@@ -6,8 +6,15 @@
   --deep: var(--color-deep);
   --deep-2: var(--color-deep-2);
   --deep-3: var(--color-deep-3);
-  --card-a: var(--color-card-a);
-  --card-b: var(--color-card-b);
+  --zone: linear-gradient(
+    165deg,
+    var(--deep) 0%,
+    var(--deep-2) 55%,
+    var(--deep-3) 100%
+  );
+  --action: var(--color-action);
+  --action-dark: var(--color-action-dark);
+  --zone-label: var(--color-zone-label);
   --ink: var(--color-ink);
   --ink-2: var(--color-ink-2);
   --slate: var(--color-slate);
@@ -29,6 +36,10 @@
   --gold: var(--color-gold);
   --gold-pure: var(--color-gold-pure);
   --gold-wash: var(--color-gold-wash);
+  --gold-line: #f3ddb0;
+  --gold-hover: #fce9c4;
+  --clay-line: #f4cfcb;
+  --clay-hover: #f9dedb;
   --logo-blue: #6aa6ff;
   --logo-gold: #f0a93a;
   --white: #ffffff;
@@ -623,23 +634,14 @@ button {
 .btn:hover {
   background: var(--paper);
 }
-.btn.pri {
-  background: var(--ink);
-  border-color: var(--ink);
+.btn:is(.pri, .ok) {
+  background: var(--action);
+  border-color: var(--action);
   color: var(--white);
 }
-.btn.pri:hover {
-  background: var(--ink-2);
-  border-color: var(--ink-2);
-}
-.btn.ok {
-  background: var(--teal);
-  border-color: var(--teal);
-  color: var(--white);
-}
-.btn.ok:hover {
-  background: var(--teal-dark);
-  border-color: var(--teal-dark);
+.btn:is(.pri, .ok):is(:hover, :active) {
+  background: var(--action-dark);
+  border-color: var(--action-dark);
 }
 .btn.bad {
   background: var(--clay);
@@ -1222,55 +1224,6 @@ td.ed {
   color: var(--slate);
 }
 
-/* sign in */
-.signin {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.1fr);
-  height: 100%;
-}
-.signin .side {
-  background: var(--ink);
-  color: var(--on-ink);
-  padding: clamp(24px, 5vw, 64px);
-  display: flex;
-  flex-direction: column;
-  justify-content: space-between;
-  gap: 24px;
-  border-top: 4px solid var(--teal);
-}
-.signin .side .wm {
-  font-size: clamp(30px, 3.6vw, 44px);
-}
-.signin .side .wmsub {
-  font-size: 13px;
-  margin-top: 9px;
-}
-.signin .side .cos {
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-.signin .formside {
-  display: flex;
-  align-items: center;
-  padding: clamp(24px, 6vw, 88px);
-  background: var(--paper);
-  overflow: auto;
-}
-.signin .box {
-  width: 100%;
-  max-width: 460px;
-  display: flex;
-  flex-direction: column;
-  gap: 18px;
-}
-.signin .inp {
-  padding: 13px 14px;
-  font-size: 17px;
-}
-.signin .btn {
-  padding: 13px 18px;
-  font-size: 16px;
-}
 .linkb {
   background: none;
   border: 0;
@@ -1281,24 +1234,6 @@ td.ed {
 }
 .linkb:hover {
   color: var(--teal-dark);
-}
-@media (max-width: 760px) {
-  .signin {
-    grid-template-columns: minmax(0, 1fr);
-    grid-template-rows: auto 1fr;
-  }
-  .signin .side {
-    flex-direction: row;
-    flex-wrap: wrap;
-    align-items: center;
-    row-gap: 8px;
-  }
-  .signin .side .cos {
-    white-space: nowrap;
-  }
-  .signin .formside {
-    align-items: flex-start;
-  }
 }
 
 /* pop ups: one shell. Title and context on top, only the fields needed, actions pinned at the bottom.
@@ -1600,14 +1535,18 @@ th {
   font-weight: 800;
 }
 .nav {
-  background: linear-gradient(180deg, var(--deep) 0%, var(--deep-2) 100%);
+  background:
+    linear-gradient(180deg, rgb(4 32 47 / 94%) 0%, rgb(6 54 74 / 95%) 100%),
+    url("../assets/brand/login-tea-estate.jpg") 30% 40% / cover,
+    var(--deep);
 }
 .ni {
   font-weight: 700;
 }
 .ni.on {
-  background: linear-gradient(135deg, var(--card-a), var(--card-b));
+  background: var(--action);
   color: var(--white);
+  box-shadow: inset 3px 0 0 var(--teal-bright);
 }
 .ni .b {
   background: var(--gold-pure);
@@ -1619,7 +1558,7 @@ th {
   outline-color: var(--teal-bright);
 }
 .top {
-  background: var(--deep);
+  background: transparent;
   border-bottom: 0;
 }
 .top .today {
@@ -1648,7 +1587,15 @@ th {
 .work {
   padding-block: 0;
   gap: 0;
-  background: var(--deep);
+  background:
+    linear-gradient(
+      168deg,
+      rgb(4 32 47 / 90%) 0%,
+      rgb(6 54 74 / 92%) 22%,
+      rgb(10 85 96 / 93%) 40%
+    ),
+    url("../assets/brand/login-tea-estate.jpg") center 38% / 100% auto no-repeat,
+    var(--deep);
 }
 .work > * {
   margin-inline: 0;
@@ -1661,32 +1608,7 @@ th {
   flex-direction: column;
   gap: 20px;
   padding: 18px var(--gut) 54px;
-  background: linear-gradient(
-    168deg,
-    var(--deep) 0%,
-    var(--deep-2) 52%,
-    var(--deep-3) 100%
-  );
-}
-.hero::before,
-.hero::after {
-  content: "";
-  position: absolute;
-  left: 34%;
-  top: 50%;
-  width: 90%;
-  height: 120px;
-  border-radius: 99px;
-  background: var(--glass);
-  opacity: 0.3;
-  pointer-events: none;
-}
-.hero::before {
-  transform: rotate(-22deg);
-}
-.hero::after {
-  transform: rotate(22deg);
-  opacity: 0.18;
+  background: transparent;
 }
 .hero > * {
   position: relative;
@@ -1698,31 +1620,13 @@ th {
   color: var(--on-deep);
   font-weight: 600;
 }
-.hero .btn {
+.hero .btn:not(.pri, .ok) {
   background: var(--glass);
   border-color: var(--glass-line);
   color: var(--white);
 }
-.hero .btn:hover {
+.hero .btn:not(.pri, .ok):hover {
   background: var(--glass-2);
-}
-.hero .btn.pri {
-  background: var(--white);
-  border-color: var(--white);
-  color: var(--ink);
-}
-.hero .btn.pri:hover {
-  background: var(--paper-2);
-  border-color: var(--paper-2);
-}
-.hero .btn.ok {
-  background: var(--teal-bright);
-  border-color: var(--teal-bright);
-  color: var(--deep);
-}
-.hero .btn.ok:hover {
-  background: var(--teal-lift);
-  border-color: var(--teal-lift);
 }
 .hero .pills {
   background: var(--glass);
@@ -1742,31 +1646,14 @@ th {
   position: relative;
   overflow: hidden;
   margin: 0;
-  border: 0;
   border-radius: 22px;
   padding: 22px 26px;
   color: var(--white);
-  background: linear-gradient(135deg, var(--card-a) 0%, var(--card-b) 100%);
-  box-shadow: 0 16px 34px var(--shadow);
-}
-.band::before,
-.band::after {
-  content: "";
-  position: absolute;
-  right: -30px;
-  top: 50%;
-  width: 380px;
-  height: 58px;
-  border-radius: 99px;
-  background: var(--glass-2);
-  pointer-events: none;
-}
-.band::before {
-  transform: rotate(-34deg);
-}
-.band::after {
-  transform: rotate(34deg);
-  opacity: 0.55;
+  background: rgb(255 255 255 / 8%);
+  border: 1px solid rgb(255 255 255 / 16%);
+  -webkit-backdrop-filter: blur(8px);
+  backdrop-filter: blur(8px);
+  box-shadow: 0 14px 34px rgb(4 32 47 / 28%);
 }
 .band > * {
   position: relative;
@@ -1774,7 +1661,7 @@ th {
 .band .lab,
 .band .side span,
 .band .holders span {
-  color: var(--on-deep);
+  color: var(--zone-label);
   letter-spacing: 0.085em;
 }
 .band .big {
@@ -1822,46 +1709,13 @@ dialog {
   border-top: 0;
 }
 .mtot {
-  background: linear-gradient(135deg, var(--card-a), var(--card-b));
+  background: var(--zone);
 }
 .mtot span {
   color: var(--on-deep);
 }
 .mtot b {
   color: var(--white);
-}
-.signin .side {
-  position: relative;
-  overflow: hidden;
-  border-top: 0;
-  background: linear-gradient(
-    168deg,
-    var(--deep) 0%,
-    var(--deep-2) 52%,
-    var(--deep-3) 100%
-  );
-}
-.signin .side::before,
-.signin .side::after {
-  content: "";
-  position: absolute;
-  left: -20%;
-  top: 46%;
-  width: 140%;
-  height: 120px;
-  border-radius: 99px;
-  background: var(--glass);
-  opacity: 0.3;
-}
-.signin .side::before {
-  transform: rotate(-30deg);
-}
-.signin .side::after {
-  transform: rotate(30deg);
-  opacity: 0.18;
-}
-.signin .side > * {
-  position: relative;
 }
 .toast {
   background: var(--deep);
@@ -1969,12 +1823,6 @@ tfoot td {
 .mb .inp {
   font-size: 15px;
 }
-.signin .inp {
-  font-size: 16px;
-}
-.signin .btn {
-  font-size: 15px;
-}
 @media (max-width: 600px) {
   .mb .inp {
     font-size: 16px;
@@ -1998,11 +1846,6 @@ tfoot td {
   border-radius: 18px;
   gap: 6px 30px;
   align-items: center;
-}
-.band::before,
-.band::after {
-  width: 300px;
-  height: 40px;
 }
 .band .big {
   font-size: clamp(24px, 2.1vw, 30px);
@@ -2907,17 +2750,144 @@ td.rcell {
   box-shadow: inset 0 0 0 1.5px var(--gold-pure);
   color: var(--gold);
 }
-.act.more {
+/* petty cash: coloured row actions, the status line with its icon, what is left on earlier days */
+.ib2 {
   display: inline-flex;
   align-items: center;
-  gap: 3px;
+  gap: 6px;
+  height: 32px;
+  padding: 0 11px;
+  border-radius: 9px;
+  border: 1px solid transparent;
+  font: 700 13px var(--f-ui);
+  cursor: pointer;
+  white-space: nowrap;
 }
-.act.more svg {
+.ib2:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+.ib2 svg {
+  width: 16px;
+  height: 16px;
+}
+.ib2.ed {
+  background: var(--gold-wash);
+  color: var(--gold);
+  border-color: var(--gold-line);
+}
+.ib2.ed:hover {
+  background: var(--gold-hover);
+}
+.ib2.sb {
+  background: var(--clay-wash);
+  color: var(--clay);
+  border-color: var(--clay-line);
+}
+.ib2.sb:hover {
+  background: var(--clay-hover);
+}
+.ib2.ok {
+  background: var(--action);
+  color: #fff;
+}
+.ib2.ok:hover {
+  background: var(--action-dark);
+}
+.ib2.mo {
+  width: 32px;
+  padding: 0;
+  justify-content: center;
+  background: none;
+  color: var(--slate);
+  border-color: var(--line);
+}
+.ib2.mo:hover {
+  background: var(--paper);
+}
+.tacts {
+  gap: 6px;
+  align-items: center;
+}
+.note.st {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-weight: 700;
+  margin-top: 2px;
+}
+.note.st svg {
   width: 13px;
   height: 13px;
+  flex: none;
+}
+.note.st.ok {
+  color: var(--teal);
+}
+.note.st.bad {
+  color: var(--clay);
+}
+.note.st.warn {
+  color: var(--gold);
+}
+.pcearlies {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+  align-items: center;
+  padding: 0 0 12px;
+}
+.pcearlies .btn {
+  height: 42px;
+}
+.pcearlies .btn svg {
+  width: 17px;
+  height: 17px;
+  margin-right: 4px;
+  vertical-align: -3px;
+}
+.pcearly {
+  display: inline-flex;
+  align-items: center;
+  gap: 10px;
+  padding: 9px 12px 9px 14px;
+  border-radius: 12px;
+  border: 1px solid;
+  font: 500 14px var(--f-ui);
+  cursor: pointer;
+  text-align: left;
+}
+.pcearly b {
+  font-weight: 800;
+}
+.pcearly span {
+  color: var(--slate);
+  font-size: 13px;
+}
+.pcearly svg:last-child {
+  width: 16px;
+  height: 16px;
+  transform: rotate(-90deg);
+  opacity: 0.6;
+}
+.pcearly.wait {
+  background: var(--gold-wash);
+  border-color: var(--gold-line);
+  color: var(--gold);
+}
+.pcearly.back {
+  background: var(--clay-wash);
+  border-color: var(--clay-line);
+  color: var(--clay);
+}
+.eqn .in strong {
+  color: #9ff2e4;
 }
 .pop.row {
   min-width: 170px;
+}
+.plist button.warn {
+  color: var(--gold);
 }
 .plist button.bad {
   color: var(--clay);
@@ -2978,7 +2948,7 @@ td.rcell {
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  background: linear-gradient(135deg, var(--card-a), var(--card-b));
+  background: var(--zone);
   color: var(--white);
   font-weight: 800;
   font-size: 13px;
@@ -3019,7 +2989,7 @@ dialog.xl {
   width: min(1100px, calc(100vw - 32px));
   height: min(780px, 88%);
 }
-.xl .mb {
+.xl > .mb {
   padding: 0;
   gap: 0;
   overflow: hidden;
@@ -3277,9 +3247,6 @@ td .note.wrap {
 .sito b {
   color: var(--ink);
 }
-.signin .sito {
-  margin-top: -8px;
-}
 .inp.pinin {
   letter-spacing: 0.45em;
   text-align: center;
@@ -3290,9 +3257,6 @@ td .note.wrap {
   display: flex;
   gap: 6px 20px;
   flex-wrap: wrap;
-}
-.signin .ck {
-  align-self: flex-start;
 }
 .kvs {
   display: grid;
@@ -3340,7 +3304,7 @@ table.tgh td.item {
   min-width: 0;
 }
 .ni[aria-current="page"] {
-  background: linear-gradient(135deg, var(--card-a), var(--card-b));
+  background: var(--action);
   color: var(--white);
 }
 .scrim {
@@ -3394,14 +3358,24 @@ table.tgh td.item {
 dialog {
   margin: auto;
 }
+/* The edges and pressed washes of gold and clay controls follow the dark washes. */
+:root[data-theme="dark"] {
+  --gold-line: color-mix(in srgb, var(--gold) 35%, transparent);
+  --gold-hover: color-mix(in srgb, var(--gold) 24%, var(--gold-wash));
+  --clay-line: color-mix(in srgb, var(--clay) 35%, transparent);
+  --clay-hover: color-mix(in srgb, var(--clay) 24%, var(--clay-wash));
+}
+
 /* White controls on the brand zone keep dark text in the dark theme, where --ink turns light. */
 :root[data-theme="dark"]
   :is(
-    .hero .btn.pri,
-    .hero .pills button[aria-pressed="true"],
-    .hero .pills [role="tab"][aria-selected="true"],
+    .pills button[aria-pressed="true"],
+    .pills [role="tab"][aria-selected="true"],
+    .pills [aria-pressed="true"] .q,
+    .pills [role="tab"][aria-selected="true"] .q,
     .tgl[aria-pressed="true"],
-    .prof .av
+    .prof .av,
+    .toast
   ) {
   color: #06283a;
 }
@@ -3479,4 +3453,51 @@ dialog {
 /* The week grid's vehicle cell is a row header: it takes the row's hover like the design's first cell. */
 .grid tbody tr:hover > th:first-child {
   background: var(--paper);
+}
+
+/* Total rows sit in the brand zone; a signed gap keeps its colour, lifted for the dark ground. */
+tfoot td,
+tfoot td *,
+.grid tfoot td:first-child {
+  color: var(--white);
+}
+tfoot td,
+.grid tfoot td,
+.grid tfoot td:first-child {
+  background: var(--deep-2);
+  border-top: 0;
+}
+tfoot td :is(.pos, .gap.pos),
+tfoot td.pos {
+  color: var(--teal-bright);
+}
+tfoot td :is(.amb, .gap.amb),
+tfoot td.amb {
+  color: var(--gold-pure);
+}
+tfoot td :is(.neg, .gap.neg),
+tfoot td.neg {
+  color: var(--neg-on-dark);
+}
+tfoot .gap {
+  background: transparent;
+  box-shadow: none;
+}
+
+/* The compact logo in the menu; a collapsed menu shows its bus tile only. */
+.brandrow .logo {
+  min-width: 0;
+}
+.lgc {
+  display: block;
+  height: 33px;
+  width: auto;
+  max-width: 100%;
+}
+@media (min-width: 901px) {
+  .app.mini .lgc {
+    width: 42px;
+    object-fit: cover;
+    object-position: left center;
+  }
 }

@@ -1,10 +1,10 @@
 """Ask for a first-PIN or PIN-reset code (``POST /auth/setup-pin/request``,
 ``POST /auth/pin-reset/request``, and "Forgot PIN" ``POST /auth/pin/forgot``).
 
-The answer is the same whether or not a code was issued (``check_email`` on the released
-routes, ``verification_required`` without the masked address on "Forgot PIN"). An issued code
-is mailed after the reply, only once the routine that stored it has returned; when that mail
-fails the code is withdrawn.
+The answer is the same whether or not a code was issued: ``check_email`` on the released
+routes, ``verification_required`` with the masked address of a registered number on "Forgot
+PIN". An issued code is mailed after the reply, only once the routine that stored it has
+returned; when that mail fails the code is withdrawn.
 """
 
 from __future__ import annotations
@@ -74,5 +74,5 @@ class RequestCode:
     @staticmethod
     def _envelope(outcome: AuthOutcome, command: RequestCodeCommand) -> AuthEnvelope:
         if command.step:
-            return replace(step_envelope_for(outcome, masked=False), purpose=command.purpose)
+            return replace(step_envelope_for(outcome), purpose=command.purpose)
         return envelope_for(outcome)

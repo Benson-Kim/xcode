@@ -67,7 +67,10 @@ BEGIN
     'purpose', p_purpose,
     'code_issued', v_code_id IS NOT NULL,
     'code_id', v_code_id,
-    'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END
+    'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END,
+    'retry_after_seconds', CASE
+      WHEN v_allowed AND v_code_id IS NULL THEN identity.cap_wait(v_user.id, p_now)
+    END
   ));
 END;
 $$;

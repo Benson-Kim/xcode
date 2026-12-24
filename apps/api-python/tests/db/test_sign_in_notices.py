@@ -200,7 +200,7 @@ def test_the_claim_after_the_change_takes_that_persons_unsent_notices_once(
             **common,
             "address": "jane@example.com",
             "kind": "old",
-            "new_address_hint": "j***@example.com",
+            "new_address_hint": "j•••t@example.com",
         },
     ]
     assert _claim(app_conn, T0, owner, jane) == []
@@ -303,8 +303,8 @@ def test_a_new_address_replaced_before_its_send_is_dropped(
     claimed = _claim(app_conn, T0, owner, jane)
     assert sorted((n["kind"], n["address"], n["new_address_hint"]) for n in claimed) == [
         ("new", "june@example.com", None),
-        ("old", "jane@example.com", "j***@example.com"),
-        ("old", "janet@example.com", "j***@example.com"),
+        ("old", "jane@example.com", "j•••e@example.com"),
+        ("old", "janet@example.com", "j•••e@example.com"),
     ]
     dropped = [r for r in _rows(owner_conn, owner.org) if r["state"] == "dropped"]
     assert [(r["kind"], r["address"], r["attempts"]) for r in dropped] == [("new", None, 0)]

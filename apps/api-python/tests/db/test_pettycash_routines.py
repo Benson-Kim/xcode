@@ -2208,12 +2208,47 @@ def test_the_list_filters_by_kind_status_text_and_days_and_pages_in_order(
     assert ids(start=day(-1), end=day(-1)) == [underscore["id"]]
     every = entries(app_conn, yard.owner)["items"]
     keys = [
-        (i["entry_date"], ["cash", "expense", "credit"].index(i["kind"]), i["id"]) for i in every
+        (
+            i["entry_date"],
+            ["cash", "expense", "credit"].index(i["kind"]),
+            ["sentBack", "waiting", "approved", "rejected", None].index(i["status"]),
+            i["id"],
+        )
+        for i in every
     ]
     assert keys == sorted(keys)
     page = entries(app_conn, yard.owner, page=2, size=4)
     assert (page["total"], [i["id"] for i in page["items"]]) == (6, [i["id"] for i in every[4:]])
     assert entries(app_conn, yard.owner, page=3, size=4)["items"] == []
+    # The amount covers every page, without the rejected 50; a credit note counts against cash.
+    spent = entries(app_conn, yard.owner, kinds=["expense"], page=2, size=1)
+    assert (len(spent["items"]), num(spent["amount"])) == (1, 60)
+    assert num(entries(app_conn, yard.owner, kinds=["cash", "credit"])["amount"]) == 960
+
+
+def test_the_overview_says_what_is_left_on_earlier_days(app_conn: Conn, yard: Yard) -> None:
+    expense(app_conn, yard, 1000, on=day(-3))
+    expense(app_conn, yard, 500, on=day(-2))
+    decide(app_conn, "reject", yard.admin, expense(app_conn, yard, 40, on=day(-4)), "No")
+    decide(app_conn, "send_back", yard.admin, expense(app_conn, yard, 60, on=day(-5)), "Receipt")
+    expense(app_conn, yard, 7)
+
+    def earlier(who: Member, on: date = TODAY) -> tuple[Any, ...]:
+        e = overview(app_conn, who, start=on, end=on)["earlier"]
+        return (
+            num(e["waiting"]),
+            e["waiting_count"],
+            e["waiting_since"],
+            e["sent_back_count"],
+            e["sent_back_on"],
+            e["sent_back_item"],
+        )
+
+    # The approver sees what waits, the manager what came back to them, each only their own.
+    assert earlier(yard.admin) == (1500, 2, day(-3).isoformat(), 0, None, None)
+    assert earlier(yard.clerk) == (0, 0, None, 1, day(-5).isoformat(), "Tyres")
+    assert earlier(yard.admin, day(-2))[:3] == (1000, 1, day(-3).isoformat())
+    assert earlier(yard.clerk, day(-5)) == (0, 0, None, 0, None, None)
 
 
 def test_each_row_carries_the_actors_flags(app_conn: Conn, owner_conn: Conn, yard: Yard) -> None:

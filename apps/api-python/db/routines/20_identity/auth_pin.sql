@@ -70,7 +70,8 @@ BEGIN
       'masked_email', identity.mask_email(v_user.email),
       'code_issued', v_code_id IS NOT NULL,
       'code_id', v_code_id,
-      'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END
+      'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END,
+      'retry_after_seconds', CASE WHEN v_code_id IS NULL THEN identity.cap_wait(v_user.id, p_now) END
     ));
   END IF;
 
@@ -79,7 +80,9 @@ BEGIN
   );
   IF identity.locked_for(v_user, v_trusted) THEN
     PERFORM identity.record_attempt('pin', 'pin_locked', 'locked', v_user.id, v_digest, p_device_id, p_now);
-    RETURN identity.outcome('pin_locked', '{"refusal": "locked"}');
+    RETURN identity.outcome('pin_locked', jsonb_build_object(
+      'refusal', 'locked', 'masked_email', identity.mask_email(v_user.email)
+    ));
   END IF;
 
   -- A verdict on a hash replaced since the lookup is a wrong PIN.
@@ -87,7 +90,9 @@ BEGIN
     v_count := identity.count_wrong_pin(v_user, v_trusted, p_now);
     IF v_count >= v_tries THEN
       PERFORM identity.record_attempt('pin', 'pin_locked', 'wrong_pin', v_user.id, v_digest, p_device_id, p_now);
-      RETURN identity.outcome('pin_locked', '{"refusal": "wrong_pin"}');
+      RETURN identity.outcome('pin_locked', jsonb_build_object(
+        'refusal', 'wrong_pin', 'masked_email', identity.mask_email(v_user.email)
+      ));
     END IF;
     PERFORM identity.record_attempt(
       'pin', 'refused', CASE WHEN p_pin_ok THEN 'verdict_void' ELSE 'wrong_pin' END,
@@ -110,7 +115,8 @@ BEGIN
       'masked_email', identity.mask_email(v_user.email),
       'code_issued', v_code_id IS NOT NULL,
       'code_id', v_code_id,
-      'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END
+      'email', CASE WHEN v_code_id IS NOT NULL THEN v_user.email END,
+      'retry_after_seconds', CASE WHEN v_code_id IS NULL THEN identity.cap_wait(v_user.id, p_now) END
     ));
   END IF;
 

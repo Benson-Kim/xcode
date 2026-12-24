@@ -111,7 +111,7 @@ async def test_a_new_device_is_verified_by_the_mailed_code(api: AuthApi) -> None
     await api.onboard()
     before = len(api.mail.sent)
     data = envelope(await api.sign_in(device=OTHER_DEVICE), 202, "verification_required")
-    assert data["maskedEmail"] == "j***@example.com"
+    assert data["maskedEmail"] == "j•••e@example.com"
     assert data["developmentCode"] is None
     assert len(api.mail.sent) == before + 1, "the new-device mail is sent before the reply"
     message = api.mail.sent[-1]

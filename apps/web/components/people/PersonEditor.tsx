@@ -177,11 +177,13 @@ export function PersonEditor({
               person={person}
               signIn={signIn}
               loading={detail.loading}
-              canAct={canSignIn && !self}
+              canAct={canSignIn && !self && !ownerLock}
+              canRemovePhones={(canSignIn || canManage) && !self && !ownerLock}
+              today={today}
               busy={actions.busy}
               onPinReset={() => void actions.pinReset()}
               onSendInvitation={() => void actions.sendInvitation()}
-              onRemoveDevice={(deviceId) => void actions.removeDevice(deviceId)}
+              onRemoveDevice={actions.removeDevice}
               onRemoveAll={() => void actions.removeAllDevices()}
             />
             {detail.error && <Banner>{detail.error}</Banner>}

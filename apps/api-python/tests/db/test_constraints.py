@@ -163,6 +163,10 @@ CHECK_CASES = [
         "UPDATE identity.trusted_devices SET token_hash = repeat('a', 64) WHERE id = %(device)s",
     ),
     Case(
+        "ck_trusted_devices_kind",
+        "UPDATE identity.trusted_devices SET kind = 'tablet' WHERE id = %(device)s",
+    ),
+    Case(
         "ck_trusted_devices_name",
         "UPDATE identity.trusted_devices SET name = 'call http://x' WHERE id = %(device)s",
     ),

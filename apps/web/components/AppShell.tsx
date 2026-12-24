@@ -428,7 +428,6 @@ export function AppShell({ onSignOut }: { onSignOut: () => void }) {
                 onMini={() => setMini((current) => !current)}
                 brand={
                   <Brand
-                    compact
                     loading={appearanceState.loading && !appearance.error}
                     name={brand?.displayName}
                     subline={appearance.data?.organizationName}
@@ -658,7 +657,7 @@ function MainMenu({
         </button>
       </div>
       {NAV_SECTIONS.map(navSection)}
-      <div className="ver">XCODE Web v2.33</div>
+      <div className="ver">XCODE Web v2.50</div>
     </nav>
   );
 }

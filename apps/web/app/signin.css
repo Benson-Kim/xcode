@@ -1,0 +1,410 @@
+/* The sign-in screens: the tea estate photo with the logo on glass, and the form on a card. */
+.signin {
+  display: grid;
+  grid-template-columns: minmax(0, 55fr) minmax(420px, 45fr);
+  min-height: 100vh;
+  min-height: 100dvh;
+}
+/* The card stays white in the dark theme, so its text and lines keep their light values. */
+:root[data-theme="dark"] .signin {
+  color-scheme: light;
+  color: #1e3a47;
+  --ink: #06283a;
+  --ink-2: #1e3a47;
+  --slate: #547079;
+  --line: #d5e2e5;
+  --paper: #f2f7f8;
+  --paper-2: #e3edef;
+  --shell: #ffffff;
+  --teal: #0f766e;
+  --teal-dark: #0b5a54;
+  --teal-wash: #ddf3f0;
+  --clay: #b3261e;
+  --clay-wash: #fceeec;
+  --color-ink: #06283a;
+  --color-ink-2: #1e3a47;
+  --color-navy: #06283a;
+  --color-grey: #547079;
+  --color-slate: #547079;
+  --color-surface: #ffffff;
+  --color-line: #d5e2e5;
+  --color-teal: #0f766e;
+  --color-blue: #0f766e;
+}
+.siphoto {
+  position: relative;
+  overflow: hidden;
+  background: var(--deep);
+}
+.siphoto > img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  object-position: 50% 40%;
+}
+.siphoto::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    180deg,
+    rgb(4 32 47 / 70%) 0%,
+    rgb(4 32 47 / 25%) 16%,
+    rgb(4 32 47 / 0%) 30%,
+    rgb(4 32 47 / 0%) 52%,
+    rgb(4 32 47 / 85%) 100%
+  );
+}
+.siglass {
+  position: absolute;
+  z-index: 1;
+  top: clamp(24px, 4vw, 48px);
+  left: clamp(24px, 4vw, 56px);
+  border-radius: 8px;
+  background: rgb(4 32 47 / 45%);
+  -webkit-backdrop-filter: blur(10px);
+  backdrop-filter: blur(10px);
+  box-shadow: 0 10px 40px rgb(4 32 47 / 45%);
+}
+.siglass img {
+  display: block;
+  width: clamp(200px, 20vw, 260px);
+  height: auto;
+}
+.sipane {
+  position: relative;
+  display: flex;
+  overflow: hidden;
+  padding: 40px clamp(24px, 5vw, 72px);
+  background:
+    radial-gradient(120% 90% at 100% 0%, #e3f3f1 0%, transparent 55%),
+    radial-gradient(90% 70% at 0% 100%, #e8f1f4 0%, transparent 60%), #f4f8f8;
+}
+.sixmark {
+  position: absolute;
+  right: -12%;
+  bottom: -16%;
+  width: min(70vh, 560px);
+  aspect-ratio: 54 / 50;
+  background: url("../assets/brand/hero-x.svg") center / contain no-repeat;
+  opacity: 0.07;
+  pointer-events: none;
+}
+.sicard {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  width: 100%;
+  max-width: 420px;
+  margin: auto;
+  padding: 36px 36px 30px;
+  border-top: 4px solid transparent;
+  border-radius: 22px;
+  background:
+    linear-gradient(#ffffff, #ffffff) padding-box,
+    linear-gradient(90deg, var(--deep), var(--deep-3) 60%, var(--teal-bright))
+      border-box;
+  box-shadow:
+    0 1px 2px rgb(4 32 47 / 6%),
+    0 18px 50px rgb(4 32 47 / 12%);
+}
+.signin .box {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.signin h1 {
+  font-size: 26px;
+  font-weight: 800;
+  color: var(--ink);
+}
+.sisub {
+  margin: -10px 0 4px;
+  color: var(--slate);
+  font-size: 14.5px;
+}
+.sihi {
+  display: flex;
+  align-items: center;
+  gap: 14px;
+}
+.sihi .sisub {
+  margin: 2px 0 0;
+}
+.siav {
+  flex: none;
+  width: 52px;
+  height: 52px;
+  border-radius: 50%;
+  display: grid;
+  place-items: center;
+  background: var(--deep);
+  color: #ffffff;
+  font-weight: 800;
+  font-size: 17px;
+  box-shadow: 0 0 0 3px var(--teal-wash);
+}
+.sinum {
+  width: 100%;
+  padding: 14px 16px;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--ink);
+  font-weight: 700;
+  font-size: 26px;
+  line-height: 1.2;
+  letter-spacing: 0.06em;
+  font-variant-numeric: tabular-nums;
+}
+.sinum:focus {
+  outline: none;
+  border-color: var(--teal);
+  box-shadow: 0 0 0 4px var(--teal-wash);
+}
+.sinum::placeholder {
+  color: #b8c2c8;
+}
+.signin .btn {
+  width: 100%;
+  justify-content: center;
+  padding: 14px 18px;
+  border-radius: 999px;
+  font-size: 16px;
+  font-weight: 700;
+}
+.silab {
+  margin-bottom: -8px;
+  color: var(--slate);
+  font-size: 13px;
+  font-weight: 700;
+}
+
+.signin .ck {
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+/* Digit boxes: one real input lies over the drawn boxes. */
+.sibx {
+  position: relative;
+}
+.sibx[data-n="4"] {
+  max-width: 280px;
+}
+.sibx .cells {
+  display: grid;
+  grid-template-columns: repeat(var(--n), 1fr);
+  gap: 10px;
+}
+.sibx i {
+  height: 58px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--line);
+  border-radius: 12px;
+  background: #ffffff;
+  color: var(--ink);
+  font-style: normal;
+  font-weight: 800;
+  font-size: 24px;
+  transition: border-color 0.12s;
+}
+.sibx input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  border: 0;
+  opacity: 0;
+  font-size: 16px;
+  cursor: text;
+}
+.sibx:focus-within i.cur {
+  border-color: var(--teal);
+  box-shadow: 0 0 0 4px var(--teal-wash);
+}
+.sibx i.on {
+  border-color: var(--teal);
+}
+.sibx.pw i.on {
+  border-color: var(--line);
+}
+.sibx.pw i.on::after {
+  content: "";
+  width: 14px;
+  height: 14px;
+  border-radius: 50%;
+  background: var(--teal);
+}
+.sibx.wrong i {
+  border-color: var(--clay);
+}
+.sibx.wrong .cells {
+  animation: sishake 0.35s;
+}
+@keyframes sishake {
+  20%,
+  60% {
+    transform: translateX(-7px);
+  }
+  40%,
+  80% {
+    transform: translateX(7px);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .sibx.wrong .cells {
+    animation: none;
+  }
+}
+
+.sierr {
+  display: flex;
+  align-items: flex-start;
+  gap: 9px;
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: var(--clay-wash);
+  color: var(--clay);
+  font-weight: 600;
+  font-size: 14px;
+}
+.signin svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.sierr svg {
+  margin-top: 1px;
+}
+.simail {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 14px;
+  border-radius: 12px;
+  background: var(--teal-wash);
+  color: var(--teal-dark);
+}
+.simail div {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+}
+.simail small {
+  color: var(--slate);
+  font-size: 12px;
+}
+.simail b {
+  color: var(--ink);
+  font-size: 15px;
+  overflow-wrap: anywhere;
+}
+.silock {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 18px;
+  border-radius: 14px;
+  background: var(--clay-wash);
+  color: var(--clay);
+}
+.signin .silock h1 {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  color: var(--clay);
+  font-size: 18px;
+}
+.silock span {
+  color: var(--ink-2);
+}
+.signin .silinks {
+  justify-content: space-between;
+}
+.signin .silinks .linkb:disabled {
+  color: var(--slate);
+  cursor: default;
+}
+.sisteps {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--slate);
+  font-size: 12.5px;
+  font-weight: 700;
+}
+.sisteps li {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+}
+.sisteps li + li::before {
+  content: "";
+  width: 28px;
+  height: 2px;
+  margin-right: 2px;
+  background: var(--line);
+}
+.sisteps b {
+  width: 22px;
+  height: 22px;
+  display: grid;
+  place-items: center;
+  border: 1.5px solid var(--line);
+  border-radius: 50%;
+  font-size: 11.5px;
+}
+.sisteps svg {
+  width: 12px;
+  height: 12px;
+}
+.sisteps .on {
+  color: var(--teal);
+}
+.sisteps .on b {
+  background: var(--teal);
+  border-color: var(--teal);
+  color: #ffffff;
+}
+.sisteps .done b {
+  background: var(--teal-wash);
+  border-color: var(--teal);
+  color: var(--teal);
+}
+
+@media (max-width: 860px) {
+  .signin {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: 38vh 1fr;
+  }
+  .siglass img {
+    width: 200px;
+  }
+  .sipane {
+    margin-top: -26px;
+    padding: 30px 24px;
+    border-radius: 26px 26px 0 0;
+    background: #ffffff;
+  }
+  .sixmark {
+    display: none;
+  }
+  .sicard {
+    margin: 0 auto auto;
+    padding: 0;
+    border-top: 0;
+    background: none;
+    box-shadow: none;
+  }
+}

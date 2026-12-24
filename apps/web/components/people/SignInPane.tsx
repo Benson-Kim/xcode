@@ -1,15 +1,21 @@
+import { useState } from "react";
+
 import { useFormats } from "../../lib/formats";
-import type { Person, PersonSignIn } from "../../lib/types";
+import type { Person, PersonDevice, PersonSignIn } from "../../lib/types";
 import { ListSkeleton } from "../ui";
+import { ComputersBlock, PhonesBlock, RemoveDeviceDialog } from "./DeviceLists";
 import { invitationText, signInActions, statusChip } from "./model";
 
-// The "Sign in" pane (v2.33): PIN status, last sign in, where codes go, and the trusted devices. With the right
-// `people.sign_in`: make the person reset the PIN, remove a device, remove all. These act at once and are logged.
+// The "Sign in" pane (v2.33): PIN status, last sign in, where codes go, the registered phones and
+// the trusted computers. With the right `people.sign_in`: make the person reset the PIN, remove a computer, remove
+// all; whoever may edit the person may remove a phone. These act at once and are logged.
 export function SignInPane({
   person,
   signIn,
   loading,
   canAct,
+  canRemovePhones,
+  today,
   busy,
   onPinReset,
   onSendInvitation,
@@ -20,14 +26,17 @@ export function SignInPane({
   signIn?: PersonSignIn;
   loading: boolean;
   canAct: boolean;
+  canRemovePhones: boolean;
+  today: string;
   busy: boolean;
   onPinReset: () => void;
   onSendInvitation: () => void;
-  onRemoveDevice: (deviceId: string) => void;
+  onRemoveDevice: (device: PersonDevice) => Promise<void>;
   onRemoveAll: () => void;
 }) {
   const formats = useFormats();
-  const { formatDateOnly, formatDateTime } = formats;
+  const { formatDateTime } = formats;
+  const [removing, setRemoving] = useState<PersonDevice | null>(null);
   if (!person)
     return (
       <div className="pblock">
@@ -84,69 +93,28 @@ export function SignInPane({
         {canReset &&
           action(`Make ${person.firstName} reset the PIN`, onPinReset)}
       </div>
-      <div className="pblock">
-        <div className="pbh">
-          <b>Trusted devices</b>
-          {canAct && signIn.devices.length > 1 && (
-            <button
-              type="button"
-              className="mlink"
-              disabled={busy}
-              onClick={onRemoveAll}
-            >
-              Remove all
-            </button>
-          )}
-        </div>
-        {signIn.devices.length === 0 ? (
-          <div className="muted">No trusted device</div>
-        ) : (
-          <div className="tbl">
-            <div className="scroll">
-              <table className="tgh">
-                <thead>
-                  <tr>
-                    <th>Device</th>
-                    <th>Trusted on</th>
-                    <th>Last used</th>
-                    <th></th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {signIn.devices.map((device) => (
-                    <tr key={device.id}>
-                      <td className="item">
-                        {device.name || "Unnamed device"}
-                      </td>
-                      <td className="nw">
-                        {formatDateOnly(device.trustedAt.slice(0, 10))}
-                      </td>
-                      <td className="nw">
-                        {device.lastUsedAt
-                          ? formatDateTime(device.lastUsedAt)
-                          : ""}
-                      </td>
-                      <td className="r">
-                        {canAct && (
-                          <button
-                            type="button"
-                            className="act bad"
-                            disabled={busy}
-                            aria-label={`Remove ${device.name || "device"}`}
-                            onClick={() => onRemoveDevice(device.id)}
-                          >
-                            Remove
-                          </button>
-                        )}
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </div>
-        )}
-      </div>
+      <PhonesBlock
+        today={today}
+        devices={signIn.devices.filter((device) => device.kind !== "web")}
+        canRemove={canRemovePhones}
+        busy={busy}
+        onRemove={setRemoving}
+      />
+      <ComputersBlock
+        canAct={canAct}
+        devices={signIn.devices.filter((device) => device.kind === "web")}
+        canRemove={canAct}
+        busy={busy}
+        onRemove={setRemoving}
+        onRemoveAll={signIn.devices.length > 1 ? onRemoveAll : undefined}
+      />
+      {removing && (
+        <RemoveDeviceDialog
+          device={removing}
+          onRemove={onRemoveDevice}
+          onClose={() => setRemoving(null)}
+        />
+      )}
     </>
   );
 }

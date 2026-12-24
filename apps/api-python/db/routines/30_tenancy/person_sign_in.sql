@@ -1,5 +1,5 @@
 -- tenancy.person_sign_in(p_user_id uuid, p_now timestamptz) RETURNS jsonb
--- Purpose: the "Sign in" pane of a person in the current organization: the people status (identity.people_status), which lock holds (every_device after five wrong PINs on trusted devices, new_devices after five on others, else null), the last sign-in, where codes go, the live invitation (state expired past expires_at, else its delivery state pending, sent or failed; null with none) and the live remembered devices, most recently used first, as {status, lock, last_signed_in_at, email, invitation: {state, sent_at, expires_at}, devices: [{id, name, trusted_at, last_used_at}]}.
+-- Purpose: the "Sign in" pane of a person in the current organization: the people status (identity.people_status), which lock holds (every_device after five wrong PINs on trusted devices, new_devices after five on others, else null), the last sign-in, where codes go, the live invitation (state expired past expires_at, else its delivery state pending, sent or failed; null with none) and the live registered phones and remembered browsers, most recently used first, as {status, lock, last_signed_in_at, email, invitation: {state, sent_at, expires_at}, devices: [{id, name, kind, trusted_at, last_used_at}]}.
 -- Callers: api.people_get.
 -- Reads: identity.users, identity.trusted_devices, identity.invitations, tenancy.memberships. Writes: nothing.
 -- Raises: none.
@@ -36,6 +36,7 @@ AS $$
                         jsonb_build_object(
                           'id', d.id,
                           'name', d.name,
+                          'kind', d.kind,
                           'trusted_at', d.trusted_at,
                           'last_used_at', d.last_used_at
                         )
@@ -44,7 +45,8 @@ AS $$
                       '[]'::jsonb
                     )
              FROM identity.trusted_devices AS d
-             WHERE d.user_id = u.id AND d.remembered AND identity.device_live(d, p_now)
+             WHERE d.user_id = u.id AND (d.remembered OR d.kind = 'phone')
+               AND identity.device_live(d, p_now)
            )
          )
   FROM tenancy.memberships AS m

@@ -58,6 +58,7 @@ from ..domain.identity import (
     SeededDemo,
     SessionCheck,
     SessionContext,
+    SignInsReset,
     TokenRefresh,
     TokenSignOut,
     TrustedDeviceView,
@@ -214,7 +215,7 @@ class OpsRepository(Protocol):
         self,
         operator: str,
         action: str,
-        target: str,
+        target: str | None,
         detail: Mapping[str, Any],
     ) -> None:
         """Append one row to ``ops.operator_actions`` naming the operator, the action, its
@@ -238,6 +239,11 @@ class OpsRepository(Protocol):
 
     async def revoke_sessions(self, command: OperatorRequest) -> RevokedSessions:
         """``api.ops_revoke_sessions``; ``NotFound`` as above."""
+        ...
+
+    async def reset_sign_ins(self, operator: str, request_id: str, now: datetime) -> SignInsReset:
+        """``api.ops_reset_sign_ins``: the go-live reset, once per database; ``Conflict``
+        (``sign_ins_already_reset``) after that."""
         ...
 
     async def account_state(self, command: OperatorRequest) -> AccountSummary:
@@ -437,8 +443,8 @@ class TenancyRepository(Protocol):
         ...
 
     async def remove_person_device(self, command: PersonDeviceRemoval) -> WriteResult:
-        """``api.people_device_remove`` (``people.sign_in``): remove one live trusted device of
-        the person; ``NotFound`` for any other row."""
+        """``api.people_device_remove`` (``people.sign_in``, or ``people.edit`` for a
+        phone): remove one live trusted device of the person; ``NotFound`` for any other row."""
         ...
 
     async def request_account_deletion(

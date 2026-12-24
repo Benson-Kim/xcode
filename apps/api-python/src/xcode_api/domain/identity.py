@@ -98,6 +98,14 @@ class SignInRefusal(StrEnum):
     INVITE_USED = "invite_used"
     INVITE_REVOKED = "invite_revoked"
     REFRESH_SUPERSEDED = "refresh_superseded"
+    PHONES_FULL = "phones_full"
+
+
+class DeviceKind(StrEnum):
+    """What signs in: a person may have three phones registered; web browsers do not count."""
+
+    PHONE = "phone"
+    WEB = "web"
 
 
 class PinProblem(StrEnum):
@@ -220,6 +228,7 @@ class AuthOutcomeKind(StrEnum):
     BLOCKED = "blocked"
     CODE_RESENT = "code_resent"
     PIN_CHANGED = "pin_changed"
+    NOT_REGISTERED = "not_registered"
 
 
 @dataclass(frozen=True, slots=True)
@@ -258,7 +267,7 @@ class AuthOutcome:
 
 
 class EnvelopeStatus(StrEnum):
-    """The ``status`` of the wire envelope every ``/auth`` route answers with; the last five
+    """The ``status`` of the wire envelope every ``/auth`` route answers with; the last seven
     belong to the routes of the number-first flow only. ``update_required`` is the 426 that
     every route but the health probes answers a mobile build below the minimum version."""
 
@@ -280,6 +289,8 @@ class EnvelopeStatus(StrEnum):
     BLOCKED = "blocked"
     CODE_RESENT = "code_resent"
     PIN_CHANGED = "pin_changed"
+    NOT_REGISTERED = "not_registered"
+    PHONES_FULL = "phones_full"
 
 
 @dataclass(frozen=True, slots=True)
@@ -457,6 +468,7 @@ class CodeEntry:
     code_hash: str = field(repr=False)
     replacement_code_hash: str = field(repr=False)
     device_name: str | None
+    device_kind: DeviceKind
     trust: bool
     device_token_hash: str | None = field(repr=False)
     refresh_token_hash: str = field(repr=False)
@@ -532,6 +544,7 @@ class PinCompletion:
     checked_pin_hash: str | None = field(repr=False)
     pin_hash: str = field(repr=False)
     device_name: str | None
+    device_kind: DeviceKind
     trust: bool
     device_token_hash: str | None = field(repr=False)
     refresh_token_hash: str = field(repr=False)
@@ -678,6 +691,14 @@ class RevokedSessions:
     user_id: UUID
     devices: int
     tokens: int
+
+
+@dataclass(frozen=True, slots=True)
+class SignInsReset:
+    """``api.ops_reset_sign_ins``: the people reset and the app review logins left alone."""
+
+    reset: int
+    kept: int
 
 
 @dataclass(frozen=True, slots=True)

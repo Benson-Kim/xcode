@@ -32,6 +32,7 @@ import {
 } from "../ui";
 import { ApproveButton, PettyCashExport } from "./BarActions";
 import { CashTable } from "./CashTable";
+import { EarlierDays } from "./EarlierDays";
 import { EntriesTable, selectable } from "./EntriesTable";
 import { EntryDialog, type EntryDialogState } from "./EntryDialog";
 import { FigureCards } from "./FigureCards";
@@ -143,7 +144,7 @@ export function PettyCashPage({
   const selection = useSelection(
     `${range?.from}|${range?.to}|${holderId}|${vehicleFilter}|${query}|${tab}|${status}|${paging.page}|${paging.pageSize}`,
   );
-  // What Approve all takes for one vehicle; the headline figures stay the managers'.
+  // What Approve takes for one vehicle; the headline figures stay the managers'.
   const forVehicle = useResource<PettyCashOverview>(
     range && vehicleFilter
       ? pettyCashOverviewPath({
@@ -155,16 +156,17 @@ export function PettyCashPage({
       : null,
   );
   const vehicles = known?.vehicles;
-  const vehicle = vehicleFilter
-    ? {
-        id: vehicleFilter,
-        registration:
-          vehicles?.find((option) => option.id === vehicleFilter)
-            ?.registration ?? "",
-      }
-    : undefined;
   const items = list.data?.items ?? [];
   const loading = range === null ? !overview.error : list.loading;
+
+  // The day opens whole: a filter left on could hide the very entries it was opened for.
+  function openDay(date: string) {
+    setChosen({ from: date, to: date, unit: "day" });
+    setVehicleId("");
+    setStatus("all");
+    setSearch("");
+    setQuery("");
+  }
 
   function refresh() {
     overview.reload();
@@ -216,7 +218,7 @@ export function PettyCashPage({
 
       <HeroBand
         variant="eq"
-        label="Cash balance equals opening balance plus cash issued minus expenses minus credit notes"
+        label="Cash balance equals opening balance plus cash issued minus spent minus credit notes"
         period={
           period && businessDate ? (
             <PeriodPicker
@@ -279,41 +281,45 @@ export function PettyCashPage({
         search={search}
         onSearchChange={setSearch}
         actions={
-          range && (
-            <>
-              {can("reports.export") && (
-                <PettyCashExport
-                  exporter={exporter}
-                  tab={tab}
-                  range={range}
-                  holderId={holderId}
-                  vehicleId={vehicleFilter}
-                  status={status}
-                  query={query}
-                />
-              )}
-              {tab === "expenses" && (
-                <ApproveButton
-                  ticked={canTick ? ticked : []}
-                  canApproveDay={Boolean(permissions?.canApproveDay)}
-                  range={range}
-                  holderId={holderId}
-                  vehicle={vehicle}
-                  figures={
-                    vehicleFilter
-                      ? (forVehicle.data?.vehicleWaiting ?? undefined)
-                      : waiting
-                  }
-                  busy={busyId === BULK}
-                  onApprove={(path, body, nothing) =>
-                    void approveMany(path, body, nothing)
-                  }
-                />
-              )}
-            </>
+          range &&
+          can("reports.export") && (
+            <PettyCashExport
+              exporter={exporter}
+              tab={tab}
+              range={range}
+              holderId={holderId}
+              vehicleId={vehicleFilter}
+              status={status}
+              query={query}
+            />
           )
         }
       />
+      {range && tab === "expenses" && (
+        <EarlierDays
+          approve={
+            (permissions?.canApproveDay || (canTick && ticked.length > 0)) && (
+              <ApproveButton
+                ticked={canTick ? ticked : []}
+                range={range}
+                holderId={holderId}
+                vehicleId={vehicleFilter}
+                figures={
+                  vehicleFilter
+                    ? (forVehicle.data?.vehicleWaiting ?? undefined)
+                    : waiting
+                }
+                busy={busyId === BULK}
+                onApprove={(path, body, nothing) =>
+                  void approveMany(path, body, nothing)
+                }
+              />
+            )
+          }
+          earlier={overview.data?.earlier}
+          onOpenDay={openDay}
+        />
+      )}
       {exporter.error && <Banner>{exporter.error}</Banner>}
 
       {list.error && <Banner>{list.error}</Banner>}
@@ -328,7 +334,9 @@ export function PettyCashPage({
           <EntriesTable
             entries={items}
             total={list.data?.total ?? 0}
+            amount={list.data?.amount}
             days={!oneDay}
+            filtered={Boolean(query || vehicleFilter || status !== "all")}
             loading={loading}
             failed={Boolean(list.error)}
             actions={actions}
@@ -345,6 +353,7 @@ export function PettyCashPage({
           <CashTable
             entries={items}
             total={list.data?.total ?? 0}
+            amount={list.data?.amount}
             days={!oneDay}
             searching={Boolean(query)}
             loading={loading}

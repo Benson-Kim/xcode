@@ -462,7 +462,7 @@ the listed permissions; the per-entry rules and check orders are `docs/05-routin
 | ID | Route | Permission (any of) | Success | operationId | Routine | Budget |
 |---|---|---|---|---|---|---|
 | P01 | `GET /setup/pettycash/overview?date&period&holderId&from&to&vehicleId` | `pettycash.view` | `PettyCashOverviewDto` | `GetPettyCashOverview` | `api.pettycash_overview_get` | 2 |
-| P02 | `GET /setup/pettycash/entries?from&to&holderId&kind&status&q&page&pageSize&vehicleId` | `pettycash.view` | `Page<PettyCashEntryDto>` (`pageSize` default 100) | `ListPettyCashEntries` | `api.pettycash_entry_list` | 2 |
+| P02 | `GET /setup/pettycash/entries?from&to&holderId&kind&status&q&page&pageSize&vehicleId` | `pettycash.view` | `Page<PettyCashEntryDto>` (`pageSize` default 100) plus `amount` (what every entry found comes to, rejected left out) | `ListPettyCashEntries` | `api.pettycash_entry_list` | 2 |
 | P03 | `GET /setup/pettycash/options?date` | `pettycash.spend`, `pettycash.spend_other`, `pettycash.edit_own`, `pettycash.edit`, `pettycash.issue`, `pettycash.credit` | `PettyCashOptionsDto` | `GetPettyCashOptions` | `api.pettycash_options_get` | 2 |
 | P04 | `GET /setup/pettycash/dashboard` | `dash.pettycash` | `PettyCashDashboardDto` (cards null as DEC-25 says) | `GetPettyCashDashboard` | `api.pettycash_dashboard_get` | 2 |
 | P05 | `POST /setup/pettycash/entries` | `pettycash.spend`, `pettycash.spend_other`, `pettycash.issue`, `pettycash.credit` | 200 `PettyCashSaved` (never 201; replay by the client-supplied `id`) | `CreatePettyCashEntry` | `api.pettycash_entry_create` | 2 |
@@ -490,7 +490,7 @@ last (DEC-29); the rest are `inventory-petty-cash.md` section 4.4:
 | `ApprovePettyCashEntries` (P11) | `entries`: `[{id, version}]` |
 | `PettyCashSaved` | `id`, `version`, `status`, `balance` |
 | `PettyCashDayApproved` | `approved`, `total`, `skipped` |
-| `PettyCashOverviewDto` | `businessDate`, `date`, `period` (`day`, `week`, `range`), `from`, `to`, `permissions`, `holders`, `figures`, `floats`, `vehicleWaiting` (`waiting`, `waitingCount` of the `vehicleId` asked, else null) |
+| `PettyCashOverviewDto` | `businessDate`, `date`, `period` (`day`, `week`, `range`), `from`, `to`, `permissions`, `holders`, `figures`, `floats`, `vehicleWaiting` (`waiting`, `waitingCount` of the `vehicleId` asked, else null), `earlier` (days before `from`: `waiting`, `waitingCount`, `waitingSince` for someone who may approve; `sentBackCount`, `sentBackOn`, `sentBackItem` for the caller's own) |
 | `PettyCashPermissionsDto` | `holderId`, `canSpend`, `canViewAll`, `canIssue`, `canIssueNegative`, `canApproveItem`, `canApproveDay`, `approvalLimit`, + `canView`, `canSpendOther`, `canEditOwn`, `canEdit`, `canDeleteOwn`, `canDelete`, `canDeleteApproved`, `canSendBack`, `canReject`, `canReopen`, `canCredit`, `canDeleteCash`, `earliestDate` (the back-dating limit, null for none) |
 | `PettyCashHolderDto` | `id`, `name`, `active` |
 | `PettyCashFiguresDto` | `openingBalance`, `cashReceived`, `expenses`, `creditNotes`, `moneyOut`, `closingBalance`, `waiting`, `waitingCount` (rejected expenses count in none of them) |
@@ -530,16 +530,22 @@ order, `null` when unused.
 
 | ID | Route | Body | Success and refusals | Routine | Budget |
 |---|---|---|---|---|---|
-| N01 | `POST /auth/start` | `phoneNumber, deviceId, deviceToken?, deviceName?` | 200 `pin_required`; 423 `pin_locked`; 403 `blocked`; 202 `verification_required` (`purpose` `first_setup` or `pin_reset`, `maskedEmail`; with a usable invitation, `purpose` `first_setup`, `invitation` true and `maskedEmail` the masked address the invitation went to: no code is sent, the person types the code from the invitation email) | `api.auth_start` | 1 |
+| N01 | `POST /auth/start` | `phoneNumber, deviceId, deviceToken?, deviceName?` | 200 `pin_required`; 404 `not_registered` (no such number; no code is sent); 423 `pin_locked` (`maskedEmail` for a real account); 403 `blocked`; 202 `verification_required` (`purpose` `first_setup` or `pin_reset`, `maskedEmail`; with a usable invitation, `purpose` `first_setup`, `invitation` true and `maskedEmail` the masked address the invitation went to: no code is sent, the person types the code from the invitation email) | `api.auth_start` | 1 |
 | N02 | `POST /auth/pin` | `phoneNumber, deviceId, deviceToken?, deviceName?, pin` | 200 `authenticated`; 202 `verification_required` (`purpose` `new_device` with `maskedEmail`, or `first_setup`/`pin_reset`); 401 `authentication_failed` with `triesLeft`; 423 `pin_locked`; 403 `blocked`; 503 `service_unavailable` (new-device mail failed) | `api.auth_account_lookup`, `api.auth_pin` | 2 |
-| N03 | `POST /auth/code` | `phoneNumber, deviceId, deviceName?, purpose, code, trustDevice` | `new_device`: 200 `authenticated` (`deviceToken` when trusted); `first_setup`/`pin_reset`: 200 `code_verified`; 401 `authentication_failed` (`triesLeft`, or null when the code is expired or gone); 202 `code_resent` (the third wrong try) | `api.auth_check_code` | 1 |
-| N04 | `POST /auth/code/resend` | `phoneNumber, deviceId, deviceName?, purpose` | 202 `verification_required` always (`maskedEmail` null) | `api.auth_resend_code` | 1 |
-| N05 | `POST /auth/pin/forgot` | `phoneNumber, deviceId, deviceName?` | 202 `verification_required` (`purpose` `pin_reset`, `maskedEmail` null) always | `api.auth_request_code` | 1 |
+| N03 | `POST /auth/code` | `phoneNumber, deviceId, deviceName?, deviceKind?, purpose, code, trustDevice` (`deviceKind` `phone`, the default, or `web`) | `new_device`: 200 `authenticated` (`deviceToken` when trusted); `first_setup`/`pin_reset`: 200 `code_verified`; 401 `authentication_failed` (`triesLeft`, or null when the code is expired or gone); 202 `code_resent` (the third wrong try); 409 `phones_full` (a fourth phone; the code still works once one is removed) | `api.auth_check_code` | 1 |
+| N04 | `POST /auth/code/resend` | `phoneNumber, deviceId, deviceName?, purpose` | 202 `verification_required` always (`maskedEmail` null); `retryAfterSeconds` past a cap (below) | `api.auth_resend_code` | 1 |
+| N05 | `POST /auth/pin/forgot` | `phoneNumber, deviceId, deviceName?` | 202 `verification_required` (`purpose` `pin_reset`, `maskedEmail` of a registered number, null for any other) always | `api.auth_request_code` | 1 |
 | N06 | `POST /auth/pin/new` | `phoneNumber, deviceId, deviceName?, purpose, code, pin, trustDevice` | 200 `authenticated` (`deviceToken` when trusted); 400 `invalid_pin` (`pinProblem`, `minimumPinLength` 4); 401 `authentication_failed` | `api.auth_complete_pin` (after `api.auth_account_lookup` for `pin_reset`) | 1 (`first_setup`), 2 (`pin_reset`) |
 | N07 | `POST /auth/pin/change` (bearer) | `currentPin, newPin` | 200 `pin_changed`; 400 `invalid_pin`; 401 `authentication_failed` with `triesLeft`; 423 `pin_locked`; 401 empty from the bearer check | session, `api.auth_account_lookup_user`, `api.auth_change_pin` | 3 |
 | N08 | `GET /auth/trusted-devices` (bearer) | | 200 `TrustedDevice[]` (plain JSON, not the envelope) | session, `api.auth_device_list` | 2 |
 | N09 | `POST /auth/trusted-devices/{id}/remove` (bearer; `{id}` a UUID, the row id) | | 200 `device_revoked`; 404 empty | session, `api.auth_device_remove` | 2 |
 
+- **No code past a cap.** On N01, N02, N03 (`code_resent`), N04 and N05, `retryAfterSeconds`
+  (integer > 0) means five codes in the hour or ten in the day were already sent: none was
+  sent now, and the next may be asked for after that long. Null whenever a code was sent, the
+  one-a-minute rule stopped it (the last code still works), or the number is not registered.
+  The web shows `No new code was sent to` and `Try again at {time}`. The released routes never
+  carry it.
 - New statuses: `pin_required` (200), `pin_locked` (423), `blocked` (403), `code_resent`
   (202), `pin_changed` (200). The thirteen routes of 2.1 never answer them.
 - `TrustedDevice`: `{id, name, trustedAt, lastUsedAt, thisDevice}`.
@@ -560,7 +566,7 @@ order, `null` when unused.
 |---|---|---|---|---|---|---|
 | S45 | `POST /setup/people/{id}/pin-reset` | `people.sign_in` | 200 `{id}` | `RequirePersonPinReset` | `api.people_pin_reset` | 2 |
 | S57 | `POST /setup/people/{id}/invitation` (empty body; send again) | `people.sign_in` | 200 `{id}`; 400 `people_invite_not_needed` once the person has a PIN | `InvitePerson` | `api.people_invite`, then `api.invite_delivery_start` after commit | 2 |
-| S46 | `POST /setup/people/{id}/trusted-devices/{deviceId}/remove` (`{deviceId}` the row id) | `people.sign_in` | 200 `{id}` | `RemovePersonDevice` | `api.people_device_remove` | 2 |
+| S46 | `POST /setup/people/{id}/trusted-devices/{deviceId}/remove` (`{deviceId}` the row id) | `people.sign_in`; for a phone also `people.edit` | 200 `{id}` | `RemovePersonDevice` | `api.people_device_remove` | 2 |
 
 S11 (`POST /setup/people/{id}/sign-out`) is "Remove all" under `people.sign_in`.
 
@@ -594,7 +600,7 @@ property order of today with the new properties at the end.
 | S02 | `people.view` | |
 | S03 | any of `people.add`, `people.edit` | vehicle options add `fleetNumber` |
 | S05 | `people.view` | `status` filter: `active`, `not_signed_in`, `pin_reset_due`, `locked`, `blocked` (legacy `waiting`, `none` accepted); `PersonDto` adds `status`, `lastSignedInAt`, `backLimit` `{mode, count, from}`, `canChange`, `modules` `[{name, held, total}]`, `everything`; `active` and `hasPin` stay |
-| S06 | `people.view` | adds `signIn` `{status, lock, lastSignedInAt, email, invitation, devices: [{id, name, trustedAt, lastUsedAt}]}`; `invitation` is `{state, sentAt, expiresAt}` while one is live (`state` `pending`, `sent`, `failed` or `expired`), null once accepted or revoked or with none |
+| S06 | `people.view` | adds `signIn` `{status, lock, lastSignedInAt, email, invitation, devices: [{id, name, kind, trustedAt, lastUsedAt}]}`; `invitation` is `{state, sentAt, expiresAt}` while one is live (`state` `pending`, `sent`, `failed` or `expired`), null once accepted or revoked or with none |
 | S07 | `people.add` | body adds `backLimit` (absent = `days` 7); `permissions` must be catalogue keys (**changed**: today's retired keys are `people_permission_unknown`) |
 | S08 | `people.edit` | body adds `backLimit` (absent = unchanged); catalogue keys only |
 | S09, S10 | `people.block` | |
@@ -1201,8 +1207,8 @@ Dates in sentences are `yyyy-MM-dd` except the change-log reasons, which use `d 
 - The number-first flow on a client: N01; then `pin_required` -> the PIN step (the number
   only, never a name, on a device without a token); `verification_required` -> the code step
   (title from `purpose`: `Confirm this device`, `First sign in`, `Reset PIN`; the masked
-  email when `maskedEmail` is not null, which it is after "Forgot PIN" and "Send a new code",
-  so that an unknown number cannot be told apart there); after `code_verified` the new-PIN
+  email when `maskedEmail` is not null; "Send a new code" leaves it null and the client keeps the
+  one it shows); after `code_verified` the new-PIN
   step (N06) with "Trust this device" ticked; `blocked` -> `This number is blocked. Speak to
   the office.` A trusted device keeps the person's number, name and `deviceToken` in its
   secure store, starts at the PIN step and sends the token with N01 and N02; it forgets
@@ -1212,7 +1218,7 @@ Dates in sentences are `yyyy-MM-dd` except the change-log reasons, which use `d 
   `Too many wrong PINs. Reset your PIN to sign in.` with "Reset PIN" (N05);
   `authentication_failed` with `triesLeft` n on N02 -> `Wrong PIN. {n} tries left.` (`try`
   for 1), on N03 -> `Wrong code. {n} tries left.`, on N07 -> `The current PIN is not
-  right.`; `code_resent` -> `Wrong code. A new code has been sent.`; `invalid_pin` with
+  right.`; `code_resent` -> `Wrong code. A new code has been sent.`, or with `retryAfterSeconds` `Wrong code. No new code was sent. Try again at {time}.`; `invalid_pin` with
   `pinProblem` `length` -> `The PIN is 4 digits.`, `weak` -> `Choose a PIN that is harder
   to guess.`, `unchanged` -> `Choose a PIN different from the old one.` (N07: `... the
   current one.`). Checked in the client before sending: `Enter your 10 digit mobile

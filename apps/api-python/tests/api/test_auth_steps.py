@@ -82,7 +82,7 @@ async def _trust_with_token(
         202,
         "verification_required",
     )
-    assert (asked["purpose"], asked["maskedEmail"]) == ("new_device", "j***@example.com")
+    assert (asked["purpose"], asked["maskedEmail"]) == ("new_device", "j•••e@example.com")
     code = code_of(api.mail.sent[-1].text)
     trusted = step(
         await post(
@@ -107,8 +107,8 @@ async def test_the_number_step_routes_by_account_state(api: AuthApi) -> None:
     answers = [
         step(
             await post(api, "/auth/start", phoneNumber=UNKNOWN_PHONE, deviceId=DEVICE),
-            200,
-            "pin_required",
+            404,
+            "not_registered",
         ),
         step(
             await post(api, "/auth/start", phoneNumber=PHONE, deviceId=PHONE_2), 200, "pin_required"
@@ -121,7 +121,7 @@ async def test_the_number_step_routes_by_account_state(api: AuthApi) -> None:
         202,
         "verification_required",
     )
-    assert (first["purpose"], first["maskedEmail"]) == ("first_setup", "n***@example.com")
+    assert (first["purpose"], first["maskedEmail"]) == ("first_setup", "n•••w@example.com")
     await api.delivered(before + 1)
     assert api.mail.sent[-1].text.endswith("\nFor: First sign in\nDevice: Spare")
     set_user(api.owner, jane, pin_reset_required=True)
@@ -143,14 +143,64 @@ async def test_the_number_step_routes_by_account_state(api: AuthApi) -> None:
         assert (answer["accessToken"], answer["refreshToken"], answer["deviceToken"]) == (None,) * 3
 
 
-async def test_the_number_step_answers_an_unknown_number_like_an_account_with_a_pin(
+async def test_the_number_step_sends_no_code_to_an_unknown_number(api: AuthApi) -> None:
+    await api.onboard()
+    before = len(api.mail.sent)
+    answer = await post(api, "/auth/start", phoneNumber=UNKNOWN_PHONE, deviceId=PHONE_2)
+    body = step(answer, 404, "not_registered")
+    assert {key: value for key, value in body.items() if value is not None} == {
+        "status": "not_registered"
+    }
+    assert len(api.mail.sent) == before
+
+
+async def test_past_the_hourly_cap_the_steps_say_no_code_was_sent_and_when_to_retry(
     api: AuthApi,
 ) -> None:
     await api.onboard()
-    unknown = seen(await post(api, "/auth/start", phoneNumber=UNKNOWN_PHONE, deviceId=PHONE_2))
-    known = seen(await post(api, "/auth/start", phoneNumber=PHONE, deviceId=PHONE_2))
-    assert unknown == known
-    assert unknown[0] == 200
+    api.clock.advance(3600)
+    before = len(api.mail.sent)
+    ask = {"phoneNumber": PHONE, "deviceId": PHONE_2}
+    for _ in range(5):
+        sent = step(await post(api, "/auth/pin/forgot", **ask), 202, "verification_required")
+        assert sent["retryAfterSeconds"] is None
+        api.clock.advance(61)
+    await api.delivered(before + 5)
+    wait = 3600 - 5 * 61
+    forgot = step(await post(api, "/auth/pin/forgot", **ask), 202, "verification_required")
+    assert (forgot["retryAfterSeconds"], forgot["maskedEmail"]) == (wait, "j•••e@example.com")
+    resent = step(
+        await post(api, "/auth/code/resend", **ask, purpose="pin_reset"),
+        202,
+        "verification_required",
+    )
+    assert resent["retryAfterSeconds"] == wait
+    released = envelope(await post(api, "/auth/pin-reset/request", **ask), 202, "check_email")
+    assert released["retryAfterSeconds"] is None
+    unknown = step(
+        await post(api, "/auth/pin/forgot", phoneNumber=UNKNOWN_PHONE, deviceId=PHONE_2),
+        202,
+        "verification_required",
+    )
+    assert unknown["retryAfterSeconds"] is None
+    right = code_of(api.mail.sent[-1].text)
+    wrong = "000000" if right != "000000" else "111111"
+    for left in (2, 1):
+        refused = step(
+            await post(api, "/auth/code", **ask, purpose="pin_reset", code=wrong),
+            401,
+            "authentication_failed",
+        )
+        assert refused["triesLeft"] == left
+    voided = step(
+        await post(api, "/auth/code", **ask, purpose="pin_reset", code=wrong), 202, "code_resent"
+    )
+    assert voided["retryAfterSeconds"] == wait
+    assert len(api.mail.sent) == before + 5
+    api.clock.advance(wait)
+    again = step(await post(api, "/auth/pin/forgot", **ask), 202, "verification_required")
+    assert again["retryAfterSeconds"] is None
+    await api.delivered(before + 6)
 
 
 async def test_an_unknown_number_counts_down_and_locks_like_a_real_one(api: AuthApi) -> None:
@@ -159,7 +209,11 @@ async def test_an_unknown_number_counts_down_and_locks_like_a_real_one(api: Auth
     async def both(path: str, **body: Any) -> tuple[httpx.Response, httpx.Response]:
         real = await post(api, path, phoneNumber=PHONE, deviceId=PHONE_2, **body)
         fake = await post(api, path, phoneNumber=UNKNOWN_PHONE, deviceId=PHONE_2, **body)
-        assert seen(real) == seen(fake), path
+        # A lock and "Forgot PIN" name the masked address; only a real number has one.
+        if real.status_code != 423 and path != "/auth/pin/forgot":
+            assert seen(real) == seen(fake), path
+        else:
+            assert real.json() == {**fake.json(), "maskedEmail": real.json()["maskedEmail"]}
         return real, fake
 
     for left in (4, 3, 2, 1):
@@ -170,11 +224,11 @@ async def test_an_unknown_number_counts_down_and_locks_like_a_real_one(api: Auth
     step(real, 423, "pin_locked")
     real, _ = await both("/auth/pin", pin=PIN)
     step(real, 423, "pin_locked")
-    real, _ = await both("/auth/start")
-    step(real, 423, "pin_locked")
+    locked = await post(api, "/auth/start", phoneNumber=PHONE, deviceId=PHONE_2)
+    assert step(locked, 423, "pin_locked")["maskedEmail"]
     real, _ = await both("/auth/pin/forgot")
     forgot = step(real, 202, "verification_required")
-    assert (forgot["purpose"], forgot["maskedEmail"]) == ("pin_reset", None)
+    assert (forgot["purpose"], forgot["maskedEmail"]) == ("pin_reset", "j•••e@example.com")
     for left in (2, 1):
         real, _ = await both("/auth/code", purpose="pin_reset", code="000000")
         assert step(real, 401, "authentication_failed")["triesLeft"] == left

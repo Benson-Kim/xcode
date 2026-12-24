@@ -1,4 +1,5 @@
-"""``xcode-api provision-user|remove-user|clear-pause|revoke-sessions|account-state``.
+"""``xcode-api provision-user|remove-user|clear-pause|revoke-sessions|account-state``
+and ``reset-sign-ins``.
 
 Each connects as ``xcode_operator`` through ``XCODE_DATABASE_OPERATOR_URL`` (exit 2 when it
 is unset), passes ``XCODE_OPERATOR`` and a fresh request id to its ``api.ops_*`` routine,
@@ -24,6 +25,7 @@ from ...application.ops.clear_pause import ClearPause, ClearPauseCommand
 from ...application.ops.provision_user import ProvisionUser, ProvisionUserCommand
 from ...application.ops.read_account_state import ReadAccountState, ReadAccountStateCommand
 from ...application.ops.remove_user import RemoveUser, RemoveUserCommand
+from ...application.ops.reset_sign_ins import ResetSignIns, ResetSignInsCommand
 from ...application.ops.revoke_sessions import RevokeSessions, RevokeSessionsCommand
 from ...application.ports import Clock
 from ...application.repositories import OpsRepository
@@ -48,18 +50,28 @@ class UserCommand:
         help_text: str,
         perform: Perform,
         arguments: Callable[[argparse.ArgumentParser], None] | None = None,
+        *,
+        consequence: str | None = None,
     ) -> None:
         self.NAME = name
         self.HELP = help_text
         self._perform = perform
         self._arguments = arguments
+        # Set on a command for everyone: it takes no email and runs only with --confirm.
+        self._consequence = consequence
 
     def configure(self, parser: argparse.ArgumentParser) -> None:
-        parser.add_argument("--email", required=True)
+        if self._consequence is None:
+            parser.add_argument("--email", required=True)
+        else:
+            parser.add_argument("--confirm", action="store_true", help=self._consequence)
         if self._arguments is not None:
             self._arguments(parser)
 
     def run(self, args: argparse.Namespace) -> int:
+        if self._consequence is not None and not args.confirm:
+            print(f"{self._consequence} Run again with --confirm to go ahead.")
+            return 2
         try:
             settings = load_cli_settings()
         except SettingsError as exc:
@@ -92,7 +104,7 @@ class UserCommand:
                     ops,
                     operator=operator,
                     action=self.NAME,
-                    email=args.email,
+                    email=getattr(args, "email", None),
                     refusal=refusal,
                     request_id=request_id,
                 )
@@ -118,7 +130,7 @@ async def _record_refusal(
     *,
     operator: str,
     action: str,
-    email: str,
+    email: str | None,
     refusal: DomainRefusal,
     request_id: str,
 ) -> None:
@@ -126,7 +138,7 @@ async def _record_refusal(
         await ops.record_operator_action(
             operator,
             action,
-            email.strip().lower(),
+            None if email is None else email.strip().lower(),
             {"refused": refusal.code, "request_id": request_id},
         )
     except (DomainRefusal, TransientFailure):
@@ -200,6 +212,15 @@ async def _revoke_sessions(
     return f"user_id={result.user_id} devices={result.devices} tokens={result.tokens}"
 
 
+async def _reset_sign_ins(
+    ops: OpsRepository, clock: Clock, operator: str, request_id: str, args: argparse.Namespace
+) -> str:
+    result = await ResetSignIns(ops, clock).execute(
+        ResetSignInsCommand(operator=operator, request_id=request_id)
+    )
+    return f"reset={result.reset} kept={result.kept}"
+
+
 async def _account_state(
     ops: OpsRepository, clock: Clock, operator: str, request_id: str, args: argparse.Namespace
 ) -> str:
@@ -235,5 +256,14 @@ COMMANDS = (
     ),
     UserCommand(
         "account-state", "print an account's status, pause, counters and counts", _account_state
+    ),
+    UserCommand(
+        "reset-sign-ins",
+        "go live: clear every PIN, phone and remembered computer, once per database",
+        _reset_sign_ins,
+        consequence=(
+            "This signs everyone out and clears every PIN, phone and remembered computer; "
+            "each person sets a new PIN with an emailed code. It cannot be undone."
+        ),
     ),
 )
